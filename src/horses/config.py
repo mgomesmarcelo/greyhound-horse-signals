@@ -66,6 +66,8 @@ class Settings:
     LOG_LEVEL: str = "INFO"
     FORECAST_ODDS_BACK_MIN_VALUE_RATIO: float = 1.00
     FORECAST_ODDS_LAY_MAX_VALUE_RATIO: float = 1.00
+    # Comissao da Betfair sobre o lucro liquido de cada mercado, usada no P&L dos sinais
+    COMMISSION_RATE: float = 0.065
 
 
 settings = Settings()

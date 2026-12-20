@@ -75,6 +75,8 @@ class Settings:
     # forecast_odds: limites de value_ratio para gerar sinal (zona entre os dois = sem sinal)
     FORECAST_ODDS_BACK_MIN_VALUE_RATIO: float = 0.00
     FORECAST_ODDS_LAY_MAX_VALUE_RATIO: float = 1000.00
+    # Comissao da Betfair sobre o lucro liquido de cada mercado, usada no P&L dos sinais
+    COMMISSION_RATE: float = 0.02
     # Gemini Flash AI
     GEMINI_MODEL: str = "gemini-3.1-flash-lite-preview"
     GEMINI_TEMPERATURE: float = 0.2

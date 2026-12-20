@@ -898,7 +898,7 @@ def _calc_signals_forecast_odds_for_race(
     stake_ref = 1.0
     liability_ref = 1.0
     legacy_scale = 10.0
-    commission_rate = 0.02
+    commission_rate = settings.COMMISSION_RATE
 
     tf_top1 = forecast_items[0].get("forecast_name_clean") or "" if len(forecast_items) >= 1 else ""
     tf_top2 = forecast_items[1].get("forecast_name_clean") or "" if len(forecast_items) >= 2 else ""
@@ -1218,7 +1218,7 @@ def _calc_signals_for_race(
     stake_ref = 1.0
     liability_ref = 1.0
     legacy_scale = 10.0  # TODO: descontinuar colunas *_fixed_10 após migração completa
-    commission_rate = 0.02
+    commission_rate = settings.COMMISSION_RATE
 
     # BACK - referência 1
     back_is_green = target_win_lose == 1
