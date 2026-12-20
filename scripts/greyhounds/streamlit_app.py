@@ -56,6 +56,7 @@ from src.greyhounds.utils.strategy_name import format_strategy_name
 from scripts.greyhounds.units_helper import get_ref_factor, get_scale, get_col, to_bool_series
 from scripts.greyhounds.stop_loss import apply_daily_stop_loss
 from src.core.strategy_csv import parse_strategies_csv, _is_likely_marketfeeder_statement_csv
+from src.core.strategy_filters import compute_hour_bucket_series as _compute_hour_bucket_series
 
 # Fator de referência global (definido em tempo de execução com base no dataset carregado).
 _REF_FACTOR: float = 10.0
@@ -1000,20 +1001,6 @@ def _strategy_list(d: dict, key: str):
         except (json.JSONDecodeError, TypeError):
             return None
     return None
-
-
-def _compute_hour_bucket_series(series: pd.Series) -> pd.Series:
-    """Retorna serie de buckets horarios (08:00-12:00, etc.) a partir de race_time_iso."""
-    ts = pd.to_datetime(series, format=_RACE_TIME_ISO_FORMAT, errors="coerce")
-    minutes = ts.dt.hour * 60 + ts.dt.minute
-    bucket = pd.Series(index=series.index, dtype="object")
-    bucket[(minutes >= 0) & (minutes <= 4 * 60 - 1)] = "00:00-03:59"
-    bucket[(minutes >= 4 * 60) & (minutes <= 8 * 60 - 1)] = "04:00-07:59"
-    bucket[(minutes >= 8 * 60) & (minutes <= 12 * 60)] = "08:00-12:00"
-    bucket[(minutes >= 12 * 60 + 1) & (minutes <= 16 * 60)] = "12:01-16:00"
-    bucket[(minutes >= 16 * 60 + 1) & (minutes <= 20 * 60)] = "16:01-20:00"
-    bucket[(minutes >= 20 * 60 + 1)] = "20:01-23:59"
-    return bucket
 
 
 def _build_mask_from_strategy(df: pd.DataFrame, strategy_dict: dict) -> pd.Series:

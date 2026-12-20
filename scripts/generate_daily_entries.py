@@ -18,6 +18,7 @@ from src.core.config import ensure_data_dir
 from src.greyhounds.config import settings as gh_settings
 from src.horses.config import settings as ho_settings
 from src.core.strategy_csv import parse_strategies_csv
+from src.core.strategy_filters import WEEKDAY_NAMES, compute_hour_bucket_series
 from src.greyhounds.utils.text import normalize_track_name
 
 def _build_daily_mask(df: pd.DataFrame, strategy: dict) -> pd.Series:
@@ -61,6 +62,20 @@ def _build_daily_mask(df: pd.DataFrame, strategy: dict) -> pd.Series:
     if nr and "num_runners" in df.columns:
         nr_series = pd.to_numeric(df["num_runners"], errors="coerce")
         mask &= nr_series.isin([int(x) for x in nr]).fillna(False)
+
+    # Dia da semana e faixa horaria: mesma logica do _build_mask_from_strategy do dashboard.
+    race_col = next((c for c in ("race_time_iso", "race_iso") if c in df.columns), None)
+    weekdays = _get_list("weekdays_ms")
+    if weekdays and race_col:
+        sel_nums = [WEEKDAY_NAMES.get(str(w), w) for w in weekdays
+                    if isinstance(w, int) or str(w) in WEEKDAY_NAMES]
+        if sel_nums:
+            ts = pd.to_datetime(df[race_col], format="%Y-%m-%dT%H:%M", errors="coerce")
+            mask &= ts.dt.weekday.isin(sel_nums).fillna(False)
+
+    hour_buckets = _get_list("hour_bucket_ms")
+    if hour_buckets and race_col:
+        mask &= compute_hour_bucket_series(df[race_col]).isin(hour_buckets).fillna(False)
 
     rule_slug = str(strategy.get("rule_select_label", "")).lower()
     if "forecast" in rule_slug or "forecast_odds" in rule_slug:
@@ -252,6 +267,31 @@ def process_strategies_for_sport(sport: str, today_str: str):
                             how="left"
                         )
                         df_base = df_base.drop(columns=["_name_merge", "greyhound_name"], errors="ignore")
+
+            # O forecast nao traz trap: busca no card pelo nome limpo. Sem isso o filtro trap_ms
+            # das estrategias era ignorado nas dicas do dia.
+            if "trap_number" not in df_base.columns and {"trap", "greyhound_name"} <= set(df_cards.columns):
+                name_col = next(
+                    (c for c in ["forecast_name_clean", "name_clean", "forecast_name_raw"] if c in df_base.columns),
+                    None
+                )
+                if name_col:
+                    df_cards_traps = df_cards[["track_key", "race_iso", "greyhound_name", "trap"]].copy()
+                    df_cards_traps["_name_merge"] = df_cards_traps["greyhound_name"].apply(clean_name)
+                    df_cards_traps["trap_number"] = pd.to_numeric(df_cards_traps["trap"], errors="coerce").astype("Int64")
+                    df_cards_traps = (
+                        df_cards_traps.dropna(subset=["trap_number"])
+                        .drop_duplicates(subset=["track_key", "race_iso", "_name_merge"])
+                    )
+                    df_base["_name_merge"] = df_base[name_col].apply(
+                        lambda x: clean_name(str(x)) if pd.notna(x) else ""
+                    )
+                    df_base = df_base.merge(
+                        df_cards_traps[["track_key", "race_iso", "_name_merge", "trap_number"]],
+                        on=["track_key", "race_iso", "_name_merge"],
+                        how="left"
+                    )
+                    df_base = df_base.drop(columns=["_name_merge"])
         mask = _build_daily_mask(df_base, strat)
         df_filtered = df_base[mask].copy()
         
