@@ -47,3 +47,7 @@ __pycache__/
 
 # playwright
 .playwright_user_data/
+
+# arquivos locais de planejamento (não publicar)
+roadmap_produto.md
+PROGRESSO_PORTFOLIO.md

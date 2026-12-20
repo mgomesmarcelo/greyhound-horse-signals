@@ -1,0 +1,4 @@
+# Normaliza fins de linha: LF no repositório, CRLF nos .bat do Windows
+* text=auto
+*.bat text eol=crlf
+*.sh text eol=lf
