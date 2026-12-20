@@ -17,7 +17,7 @@ if __package__ in (None, ""):
 from src.core.config import ensure_data_dir
 from src.greyhounds.config import settings as gh_settings
 from src.horses.config import settings as ho_settings
-from scripts.greyhounds.streamlit_app import parse_strategies_csv
+from src.core.strategy_csv import parse_strategies_csv
 from src.greyhounds.utils.text import normalize_track_name
 
 def _build_daily_mask(df: pd.DataFrame, strategy: dict) -> pd.Series:
