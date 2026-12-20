@@ -603,11 +603,6 @@ def _apply_filters_to_df_filtered(
         if session_state.get("only_value_bets", False) and "value_ratio" in filt.columns:
             filt = filt[filt["value_ratio"].fillna(0.0) >= 1.0]
 
-    if rule == "lay_gemini":
-        min_conf = float(session_state.get("min_confidence", 0.0))
-        if "score" in filt.columns:
-            filt = filt[pd.to_numeric(filt["score"], errors="coerce").fillna(0.0) >= min_conf]
-
     if "tracks_ms" in session_state:
         sel_tracks = session_state["tracks_ms"]
         if sel_tracks and "track_name" in filt.columns:
@@ -875,14 +870,13 @@ CORE_STATE_KEYS = [
 
 RULE_EXTRA_KEYS: dict[str, List[str]] = {
     "forecast_odds": ["forecast_rank_ms", "value_ratio_min", "value_ratio_max", "only_value_bets"],
-    "lay_gemini": ["min_confidence"],
 }
 
 # Ordem estavel para export do pacote: basicos primeiro, depois resto alfabetico
 _EXPORT_BASIC_ORDER = (
     ["strategy_name", "created_at", "import_filename", "rule_select_label", "source_select_label", "market", "entry_type"]
     + list(CORE_STATE_KEYS)
-    + ["forecast_rank_ms", "value_ratio_min", "value_ratio_max", "only_value_bets", "min_confidence"]
+    + ["forecast_rank_ms", "value_ratio_min", "value_ratio_max", "only_value_bets"]
 )
 
 
@@ -1989,15 +1983,13 @@ def main() -> None:
 
     # Mapeamento dinâmico de restrições
     VALID_SOURCES_BY_REGION = {
-        "UK": ["top3", "forecast", "betfair_resultado", "xbtips", "gemini"],
+        "UK": ["top3", "forecast", "betfair_resultado"],
         "AUS": ["iggy"]
     }
     VALID_RULES_BY_SOURCE = {
         "top3": ["lider_volume_total", "terceiro_queda50"],
         "forecast": ["forecast_odds"],
         "betfair_resultado": ["lider_volume_total", "terceiro_queda50"],
-        "xbtips": ["lay_recommendation", "back_recommendation"],
-        "gemini": ["lay_gemini"],
         "iggy": ["lider_volume_total", "terceiro_queda50", "forecast_odds"]
     }
 
@@ -3151,25 +3143,6 @@ def main() -> None:
             )
             if not is_consolidated and only_value_bets:
                 filt = filt[filt["value_ratio"].fillna(0.0) >= 1.0]
-
-    if rule == "lay_gemini":
-        st.caption("Filtros Gemini")
-        if "min_confidence" not in st.session_state:
-            st.session_state["min_confidence"] = 0.0
-            
-        col_gem, _ = st.columns([1, 2])
-        with col_gem:
-            min_confidence = st.slider(
-                "Confiança Mínima",
-                min_value=0.0,
-                max_value=1.0,
-                value=float(st.session_state["min_confidence"]),
-                step=0.05,
-                key="min_confidence",
-                disabled=is_consolidated,
-            )
-        if not is_consolidated and "score" in filt.columns:
-            filt = filt[pd.to_numeric(filt["score"], errors="coerce").fillna(0.0) >= min_confidence]
 
     if not is_consolidated and sel_tracks:
         filt = filt[filt["track_name"].isin(sel_tracks)]

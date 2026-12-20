@@ -56,8 +56,6 @@ def main(argv: list[str] | None = None) -> int:
         "forecast": "UK",
         "betfair_resultado": "UK",
         "iggy": "AUS",
-        "xbtips": "UK",
-        "gemini": "UK",
     }
 
     def _run_for(

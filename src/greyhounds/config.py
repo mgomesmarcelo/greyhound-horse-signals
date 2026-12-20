@@ -12,8 +12,6 @@ SOURCE_LABELS: dict[str, str] = {
     "top3": "Timeform Top 3",
     "forecast": "Timeform Forecast",
     "betfair_resultado": "Betfair Resultado Direto",
-    "xbtips": "XB Tips",
-    "gemini": "Gemini Flash AI",
     "iggy": "Iggy Model V2",
 }
 SOURCE_LABELS_INV: dict[str, str] = {v: k for k, v in SOURCE_LABELS.items()}
@@ -22,9 +20,6 @@ RULE_LABELS: dict[str, str] = {
     "lider_volume_total": "líder volume total",
     "terceiro_queda50": "terceiro_queda50",
     "forecast_odds": "Forecast Odds",
-    "lay_recommendation": "XB Tips - Lay Recommendation",
-    "back_recommendation": "XB Tips - Back Recommendation",
-    "lay_gemini": "Gemini Flash - Lay Analyst",
 }
 RULE_LABELS_INV: dict[str, str] = {v: k for k, v in RULE_LABELS.items()}
 
@@ -35,7 +30,6 @@ TIMEFORM_TOP3_DIR = ensure_data_dir("greyhounds", "timeform_top3")
 TIMEFORM_FORECAST_DIR = ensure_data_dir("greyhounds", "TimeformForecast")
 RESULT_DIR = ensure_data_dir("greyhounds", "Result")
 RACE_LINKS_DIR = ensure_data_dir("greyhounds", "race_links")
-GEMINI_RAW_DIR = ensure_data_dir("greyhounds", "gemini_raw")
 
 PROCESSED_DIR = ensure_data_dir("greyhounds", "processed")
 PROCESSED_SIGNALS_DIR = ensure_data_dir("greyhounds", "processed", "signals")
@@ -77,9 +71,6 @@ class Settings:
     FORECAST_ODDS_LAY_MAX_VALUE_RATIO: float = 1000.00
     # Comissao da Betfair sobre o lucro liquido de cada mercado, usada no P&L dos sinais
     COMMISSION_RATE: float = 0.02
-    # Gemini Flash AI
-    GEMINI_MODEL: str = "gemini-3.1-flash-lite-preview"
-    GEMINI_TEMPERATURE: float = 0.2
 
 
 settings = Settings()
@@ -94,7 +85,6 @@ __all__ = [
     "TIMEFORM_FORECAST_DIR",
     "RESULT_DIR",
     "RACE_LINKS_DIR",
-    "GEMINI_RAW_DIR",
     "PROCESSED_DIR",
     "PROCESSED_SIGNALS_DIR",
     "PROCESSED_TIMEFORM_TOP3_DIR",
