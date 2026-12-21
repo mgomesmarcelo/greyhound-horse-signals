@@ -1,2 +1,3 @@
 # Dependências extras dos scripts da pesquisa (além das do projeto, em ../requirements.txt)
 scipy>=1.11
+matplotlib>=3.7
