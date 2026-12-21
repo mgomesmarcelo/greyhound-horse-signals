@@ -18,6 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(PROJECT_ROOT))
 
 from src.core.auth import require_login
+from src.core.strategy_csv import _is_likely_marketfeeder_statement_csv
 from src.horses.config import settings
 from src.horses.utils.text import normalize_track_name
 from src.horses.utils.strategy_name import format_strategy_name
@@ -368,21 +369,6 @@ def parse_marketfeeder_statement(file_bytes: bytes) -> Tuple[pd.DataFrame, pd.Da
         df_bets["entry_type"].astype(str)
     )
     return (df_bets, df_market_pl, total_commission)
-
-
-def _is_likely_marketfeeder_statement_csv(file_bytes: bytes) -> bool:
-    """True se a primeira celula for 'Back' ou 'Market P/L' (CSV sem header MarketFeeder)."""
-    import csv
-    buf = io.BytesIO(file_bytes)
-    try:
-        reader = csv.reader(io.TextIOWrapper(buf, encoding="utf-8", errors="replace"), quoting=csv.QUOTE_MINIMAL)
-        first_row = next(reader, None)
-    except Exception:
-        return False
-    if not first_row:
-        return False
-    first_cell = str(first_row[0]).strip() if first_row else ""
-    return first_cell in ("Back", "Market P/L")
 
 
 def _calc_drawdown_series(series: pd.Series) -> float:
