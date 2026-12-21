@@ -14,7 +14,6 @@ requests>=2.31
 beautifulsoup4>=4.12
 selenium>=4.25
 webdriver-manager>=4.0
-undetected-chromedriver>=3.5
 
 # dashboards e API
 streamlit>=1.38

@@ -17,7 +17,6 @@ dependencies = [
     "beautifulsoup4>=4.12",
     "selenium>=4.25",
     "webdriver-manager>=4.0",
-    "undetected-chromedriver>=3.5",
     "streamlit>=1.38",
     "altair>=5.2",
     "streamlit-authenticator>=0.4.2",
