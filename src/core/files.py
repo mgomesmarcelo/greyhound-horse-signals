@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 import pandas as pd
+from loguru import logger
 
 from src.core.config import settings
 
@@ -30,8 +31,8 @@ def upsert_row_by_keys(csv_path: Path, new_row: Dict[str, object], key_fields: L
             df = pd.concat([df, pd.DataFrame([new_row])], ignore_index=True)
             df.to_csv(csv_path, index=False, encoding=settings.CSV_ENCODING)
             return
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Não foi possível ler {}; o arquivo será recriado só com a nova linha: {}", csv_path, exc)
     pd.DataFrame([new_row]).to_csv(csv_path, index=False, encoding=settings.CSV_ENCODING)
 
 

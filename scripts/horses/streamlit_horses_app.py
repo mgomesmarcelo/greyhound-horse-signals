@@ -354,7 +354,7 @@ def parse_marketfeeder_statement(file_bytes: bytes) -> Tuple[pd.DataFrame, pd.Da
             t = datetime.time(h, m, 0)
             combined = datetime.datetime.combine(d, t)
             return combined.strftime("%Y-%m-%dT%H:%M")
-        except Exception:
+        except (ValueError, TypeError, AttributeError):
             return ""
 
     df_bets["race_time_iso"] = df_bets.apply(_combine_race_time, axis=1)

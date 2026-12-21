@@ -59,7 +59,7 @@ def _to_iso_yyyy_mm_dd_thh_mm(value: str) -> str:
     try:
         dt = date_parser.parse(value, dayfirst=True)
         return dt.strftime("%Y-%m-%dT%H:%M")
-    except Exception:
+    except (ValueError, TypeError, OverflowError):
         return ""
 
 
@@ -86,7 +86,7 @@ def _to_iso_series(values: pd.Series) -> pd.Series:
             def _safe_parse(v: str) -> pd.Timestamp | None:
                 try:
                     return pd.Timestamp(date_parser.parse(v, dayfirst=True))
-                except Exception:
+                except (ValueError, TypeError, OverflowError):
                     return pd.NaT
             dt3 = s[mask].map(_safe_parse)
             dt.loc[mask] = pd.to_datetime(dt3, errors="coerce")
@@ -378,7 +378,7 @@ def load_timeform_top3() -> List[dict]:
                         tmp = ast.literal_eval(raw_list)
                         if isinstance(tmp, list):
                             parsed = [str(x) for x in tmp]
-                    except Exception:
+                    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
                         parsed = []
                 if not parsed and isinstance(raw_text, str):
                     # separa por ';'
@@ -776,7 +776,7 @@ def load_sportinglife_top3() -> List[dict]:
                     if path.stat().st_size == 0:
                         logger.warning("Arquivo vazio ignorado: {}", path.name)
                         continue
-                except Exception:
+                except OSError:
                     pass
             if use_parquet:
                 df = pd.read_parquet(path)
@@ -848,7 +848,7 @@ def load_sportinglife_forecast_top3() -> List[dict]:
                     if path.stat().st_size == 0:
                         logger.warning("Arquivo vazio ignorado: {}", path.name)
                         continue
-                except Exception:
+                except OSError:
                     pass
             if use_parquet:
                 df = pd.read_parquet(path)

@@ -16,7 +16,7 @@ def hhmm_to_today_iso(hhmm: str) -> str:
         now = datetime.now()
         dt = datetime(now.year, now.month, now.day, hour, minute)
         return dt.isoformat(timespec="minutes")
-    except Exception:
+    except (ValueError, TypeError, AttributeError):
         return datetime.now().isoformat(timespec="minutes")
 
 
@@ -25,5 +25,5 @@ def iso_to_hhmm(iso_str: str) -> str:
     try:
         dt = datetime.fromisoformat(iso_str)
         return dt.strftime("%H:%M")
-    except Exception:
+    except (ValueError, TypeError):
         return ""

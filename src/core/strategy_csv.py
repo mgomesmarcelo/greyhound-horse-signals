@@ -18,7 +18,7 @@ def _is_likely_marketfeeder_statement_csv(file_bytes: bytes) -> bool:
     try:
         reader = csv.reader(io.TextIOWrapper(buf, encoding="utf-8", errors="replace"), quoting=csv.QUOTE_MINIMAL)
         first_row = next(reader, None)
-    except Exception:
+    except csv.Error:
         return False
     if not first_row:
         return False

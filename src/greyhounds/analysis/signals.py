@@ -50,7 +50,7 @@ def _to_iso_yyyy_mm_dd_thh_mm(value: str) -> str:
     try:
         dt = date_parser.parse(value, dayfirst=True)
         return dt.strftime("%Y-%m-%dT%H:%M")
-    except Exception:
+    except (ValueError, TypeError, OverflowError):
         return ""
 
 
@@ -376,7 +376,8 @@ def _read_category_partial(path: Path, columns: Tuple[str, ...], columns_list: L
                     engine="python",
                     on_bad_lines="skip",
                 )
-        except Exception:
+        except Exception as exc:
+            logger.warning("Arquivo ignorado, não foi possível ler {}: {}", path.name, exc)
             return partial
     for col in columns:
         if col not in df.columns:
@@ -474,7 +475,8 @@ def _read_num_runners_partial(path: Path, columns: Tuple[str, ...], columns_list
                     engine="python",
                     on_bad_lines="skip",
                 )
-        except Exception:
+        except Exception as exc:
+            logger.warning("Arquivo ignorado, não foi possível ler {}: {}", path.name, exc)
             return partial
     for col in columns:
         if col not in df.columns:
