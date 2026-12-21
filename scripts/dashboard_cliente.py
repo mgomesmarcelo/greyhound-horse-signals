@@ -20,9 +20,6 @@ from pathlib import Path
 import altair as alt
 import pandas as pd
 import streamlit as st
-import streamlit_authenticator as stauth
-import yaml
-from yaml.loader import SafeLoader
 
 st.set_page_config(
     page_title="Sinais — Minha Performance",
@@ -34,35 +31,16 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
 
 from scripts.betfair_parser import filter_system_bets, parse_betfair_csv
+from src.core.auth import require_login
 
 # ---------------------------------------------------------------------------
 # AUTENTICACAO
 # ---------------------------------------------------------------------------
-_AUTH_CONFIG_PATH = PROJECT_ROOT / "config" / "auth.yaml"
-
-with open(_AUTH_CONFIG_PATH, encoding="utf-8") as _f:
-    _auth_config = yaml.load(_f, Loader=SafeLoader)
-
-_authenticator = stauth.Authenticate(
-    _auth_config["credentials"],
-    _auth_config["cookie"]["name"] + "_cliente",
-    _auth_config["cookie"]["key"],
-    _auth_config["cookie"]["expiry_days"],
-)
-
-_authenticator.login()
-
-if st.session_state.get("authentication_status") is False:
-    st.error("Utilizador ou senha incorretos.")
-    st.stop()
-elif st.session_state.get("authentication_status") is None:
-    st.warning("Por favor, introduza as suas credenciais.")
-    st.stop()
+require_login(cookie_suffix="_cliente")
 
 _username: str = st.session_state.get("username", "")
 
 with st.sidebar:
-    _authenticator.logout("Sair", "sidebar")
     st.markdown("---")
     st.caption(f"Sessao: **{_username}**")
 

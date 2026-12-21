@@ -11,43 +11,13 @@ from typing import Any, List, Optional, Tuple
 
 import pandas as pd
 import streamlit as st
-import streamlit_authenticator as stauth
 import re
 import altair as alt
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 sys.path.append(str(PROJECT_ROOT))
 
-# --- AUTENTICACAO ---
-import yaml
-from yaml.loader import SafeLoader
-
-_AUTH_CONFIG_PATH = PROJECT_ROOT / "config" / "auth.yaml"
-
-with open(_AUTH_CONFIG_PATH, encoding="utf-8") as _f:
-    _auth_config = yaml.load(_f, Loader=SafeLoader)
-
-_authenticator = stauth.Authenticate(
-    _auth_config["credentials"],
-    _auth_config["cookie"]["name"],
-    _auth_config["cookie"]["key"],
-    _auth_config["cookie"]["expiry_days"],
-)
-
-_authenticator.login()
-
-if st.session_state.get("authentication_status") is False:
-    st.error("Utilizador ou senha incorretos.")
-    st.stop()
-elif st.session_state.get("authentication_status") is None:
-    st.warning("Por favor, introduza as suas credenciais.")
-    st.stop()
-
-# Botao de logout na sidebar
-with st.sidebar:
-    _authenticator.logout("Sair", "sidebar")
-# --- FIM AUTENTICACAO ---
-
+from src.core.auth import require_login
 from src.horses.config import settings
 from src.horses.utils.text import normalize_track_name
 from src.horses.utils.strategy_name import format_strategy_name
@@ -1564,6 +1534,7 @@ def load_signals_enriched(
 
 def main() -> None:
     st.set_page_config(page_title="Sinais LAY/BACK - Cavalos", layout="wide")
+    require_login()
     st.title("Sinais LAY/BACK - Estratégias Cavalos")
     col_nav, _ = st.columns([2, 10])
     col_nav.link_button("🐕 Ir para Galgos", "http://localhost:8501", use_container_width=True)
