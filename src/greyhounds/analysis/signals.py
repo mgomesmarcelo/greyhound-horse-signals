@@ -16,7 +16,7 @@ from loguru import logger
 
 from src.greyhounds.config import RULE_LABELS, settings
 from src.greyhounds.utils.text import clean_greyhound_name, normalize_track_name
-from src.greyhounds.utils.files import write_dataframe_snapshots
+from src.core.files import write_dataframe_snapshots
 
 _TRAP_PREFIX_RE = re.compile(r"^\s*\d+[\.\s]+")
 _TRAP_NUMBER_RE = re.compile(r"^\s*(\d+)[\.\s]+")

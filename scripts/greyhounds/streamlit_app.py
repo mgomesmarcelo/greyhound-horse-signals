@@ -22,7 +22,7 @@ from src.greyhounds.config import settings
 from src.greyhounds.config import RULE_LABELS, RULE_LABELS_INV, ENTRY_TYPE_LABELS, SOURCE_LABELS, SOURCE_LABELS_INV
 from src.greyhounds.utils.text import normalize_track_name
 from src.greyhounds.utils.strategy_name import format_strategy_name
-from scripts.greyhounds.units_helper import get_ref_factor, get_scale, get_col, to_bool_series
+from src.core.units import get_ref_factor, get_scale, get_col, to_bool_series
 from scripts.greyhounds.stop_loss import apply_daily_stop_loss
 from src.core.strategy_csv import parse_strategies_csv, _is_likely_marketfeeder_statement_csv
 from src.core.strategy_filters import compute_hour_bucket_series as _compute_hour_bucket_series

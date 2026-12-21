@@ -12,7 +12,7 @@ from selenium.common.exceptions import TimeoutException
 
 from src.horses.config import settings
 from src.horses.utils.selenium_driver import build_chrome_driver
-from src.horses.utils.dates import hhmm_to_today_iso
+from src.core.dates import hhmm_to_today_iso
 
 
 # Retorna lista de dicts com: track_name, race_time_label, race_time_iso, race_url

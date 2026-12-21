@@ -13,8 +13,8 @@ from src.core.config import ensure_data_dir
 from src.horses.config import HORSES_DATA_DIR, settings
 from src.horses.scrapers.betfair_index import scrape_betfair_index
 from src.horses.scrapers.timeform import scrape_timeform_for_races
-from src.horses.utils.dates import today_str
-from src.horses.utils.files import ensure_dir, upsert_row_by_keys
+from src.core.dates import today_str
+from src.core.files import ensure_dir, upsert_row_by_keys
 
 ensure_data_dir()
 HORSES_DATA_DIR.mkdir(parents=True, exist_ok=True)

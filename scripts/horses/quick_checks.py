@@ -23,7 +23,7 @@ if __package__ in (None, ""):
         sys.path.insert(0, str(project_root))
 
 from src.horses.config import settings
-from scripts.horses.units_helper import get_ref_factor, get_scale, get_col
+from src.core.units import get_ref_factor, get_scale, get_col
 
 
 def _load_df(path: Path) -> pd.DataFrame:

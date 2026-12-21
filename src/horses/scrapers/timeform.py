@@ -13,7 +13,7 @@ from selenium.webdriver.support import expected_conditions as EC
 from selenium.webdriver.support.ui import WebDriverWait
 
 from src.horses.config import settings
-from src.horses.utils.dates import iso_to_hhmm
+from src.core.dates import iso_to_hhmm
 from src.horses.utils.selenium_driver import build_chrome_driver
 from src.horses.utils.text import clean_horse_name, normalize_track_name
 

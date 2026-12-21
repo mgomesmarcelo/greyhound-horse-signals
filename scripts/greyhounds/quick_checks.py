@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.append(str(PROJECT_ROOT))
 
 from src.greyhounds.config import settings
-from scripts.greyhounds.units_helper import get_ref_factor, get_scale, get_col
+from src.core.units import get_ref_factor, get_scale, get_col
 
 
 def _load_df(path: Path) -> pd.DataFrame:

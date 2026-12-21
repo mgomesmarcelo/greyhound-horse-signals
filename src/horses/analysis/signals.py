@@ -11,7 +11,7 @@ from dateutil import parser as date_parser
 from loguru import logger
 
 from ..config import RULE_LABELS, settings
-from ..utils.files import write_dataframe_snapshots
+from src.core.files import write_dataframe_snapshots
 from ..utils.text import clean_horse_name, normalize_track_name
 
 

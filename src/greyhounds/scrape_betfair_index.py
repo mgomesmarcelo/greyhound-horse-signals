@@ -13,7 +13,7 @@ from loguru import logger
 
 from src.core.config import ensure_data_dir
 from src.greyhounds.config import settings
-from src.greyhounds.utils.files import write_dataframe_snapshots
+from src.core.files import write_dataframe_snapshots
 from src.greyhounds.scrapers.betfair_index import scrape_betfair_index
 
 

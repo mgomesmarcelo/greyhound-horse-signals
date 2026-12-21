@@ -1,13 +1,27 @@
-﻿from __future__ import annotations
+"""Normalização de nomes de galgos e pistas: as funções comuns vêm de src/core/text.py."""
+from __future__ import annotations
 
 import re
-import unicodedata
 
-_COUNTRY_SUFFIX_RE = re.compile(r"\s*\(([A-Z]{2,3})\)\s*$")
-_APOSTROPHES_RE = re.compile(r"[\u2019\u2018\']+")
-_NON_ALNUM_SPACE_RE = re.compile(r"[^0-9A-Za-z\s]+")
-_WHITESPACE_RE = re.compile(r"\s+")
-_PARENTHESIS_CONTENT_RE = re.compile(r"\s*\([^\)]*\)")
+from src.core.text import (
+    NON_ALNUM_SPACE_RE,
+    PARENTHESIS_CONTENT_RE,
+    clean_runner_name,
+    normalize_spaces,
+    remove_apostrophes,
+    strip_accents,
+    strip_country_suffix,
+)
+
+__all__ = [
+    "clean_greyhound_name",
+    "normalize_track_name",
+    "normalize_spaces",
+    "remove_apostrophes",
+    "strip_accents",
+    "strip_country_suffix",
+]
+
 _PROVIDER_PREFIX_RE = re.compile(
     r"^(?:"
     r"SIS(?:\s+TV)?"
@@ -57,31 +71,8 @@ _CANONICAL_OVERRIDES = {
 }
 
 
-def normalize_spaces(text: str) -> str:
-    return _WHITESPACE_RE.sub(" ", text).strip()
-
-
-def strip_country_suffix(text: str) -> str:
-    return _COUNTRY_SUFFIX_RE.sub("", text)
-
-
-def remove_apostrophes(text: str) -> str:
-    return _APOSTROPHES_RE.sub("", text)
-
-
-def strip_accents(text: str) -> str:
-    nfkd = unicodedata.normalize("NFKD", text)
-    return "".join(c for c in nfkd if not unicodedata.combining(c))
-
-
 def clean_greyhound_name(raw_name: str) -> str:
-    name = strip_country_suffix(raw_name or "")
-    name = normalize_spaces(name)
-    name = remove_apostrophes(name)
-    name = strip_accents(name)
-    name = _NON_ALNUM_SPACE_RE.sub(" ", name)
-    name = normalize_spaces(name)
-    return name.title()
+    return clean_runner_name(raw_name)
 
 
 def normalize_track_name(raw_name: str) -> str:
@@ -95,7 +86,7 @@ def normalize_track_name(raw_name: str) -> str:
     name = _PROVIDER_PREFIX_RE.sub("", name)
     name = _PROVIDER_PREFIX_RE.sub("", name)  # segunda passada para casos encadeados
     name = _COUNTRY_PREFIX_RE.sub("", name)
-    name = _PARENTHESIS_CONTENT_RE.sub("", name)
+    name = PARENTHESIS_CONTENT_RE.sub("", name)
     name = _DATE_TOKEN_RE.sub(" ", name)
     name = _MONTH_TOKEN_RE.sub(" ", name)
     name = _DAY_TOKEN_RE.sub(" ", name)
@@ -109,7 +100,7 @@ def normalize_track_name(raw_name: str) -> str:
     name = re.sub(r"\bStadium\b", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\bGreyhound Stadium\b", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\bRacecourse\b", "", name, flags=re.IGNORECASE)
-    name = _NON_ALNUM_SPACE_RE.sub(" ", name)
+    name = NON_ALNUM_SPACE_RE.sub(" ", name)
     name = normalize_spaces(name).title()
     name = _VALLEY_TYPO_RE.sub("Valley", name)
     name = _CANONICAL_OVERRIDES.get(name, name)
