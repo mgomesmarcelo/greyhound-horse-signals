@@ -1518,15 +1518,973 @@ def load_signals_enriched(
     return df, False
 
 
+# Tamanho padrão dos gráficos pequenos dos painéis de desempenho.
+SMALL_CHART_WIDTH = 360
+SMALL_CHART_HEIGHT = 180
+
+
+def _render_weekday_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+    if df_block.empty or "race_time_iso" not in df_block.columns:
+        return
+    base_amount = float(st.session_state.get("base_amount", 1.0))
+    scale_factor = base_amount
+    plot = df_block.copy()
+    plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
+    plot = plot.dropna(subset=["ts"]).sort_values("ts")
+    if plot.empty:
+        return
+    plot["date_only"] = plot["ts"].dt.date
+    daily = (
+        plot.groupby("date_only", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]]
+        .sum()
+        .sort_values("date_only")
+    )
+    daily["weekday"] = pd.to_datetime(daily["date_only"]).dt.weekday
+    wd_order = [0, 1, 2, 3, 4, 5, 6]
+    wd_names = {0: "Seg", 1: "Ter", 2: "Qua", 3: "Qui", 4: "Sex", 5: "Sab", 6: "Dom"}
+    wd_order_names = [wd_names[w] for w in wd_order]
+    by_wd = daily.groupby("weekday", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]].sum()
+    by_wd["weekday_name"] = by_wd["weekday"].map(wd_names)
+    by_wd["weekday_name"] = pd.Categorical(by_wd["weekday_name"], categories=wd_order_names, ordered=True)
+    by_wd["pnl_stake"] = by_wd["pnl_stake_fixed_10"] * scale_factor
+    if entry_kind == "lay":
+        by_wd["pnl_liab"] = by_wd["pnl_liability_fixed_10"] * scale_factor
+
+    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+    bar_stake = (
+        alt.Chart(by_wd)
+        .mark_bar()
+        .encode(
+            x=alt.X("weekday_name:N", sort=wd_order_names, title=""),
+            y=alt.Y("pnl_stake:Q", title="PnL"),
+        )
+        .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+    )
+    stake_chart = alt.layer(zero_line, bar_stake)
+    with st.expander("Desempenho por dia da semana (PnL agregado)", expanded=False):
+        if entry_kind == "lay":
+            zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+            bar_liab = (
+                alt.Chart(by_wd)
+                .mark_bar(color="#8888FF")
+                .encode(
+                    x=alt.X("weekday_name:N", sort=wd_order_names, title=""),
+                    y=alt.Y("pnl_liab:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+            )
+            liab_chart = alt.layer(zero_line_liab, bar_liab)
+            st.altair_chart(
+                alt.vconcat(
+                    stake_chart.properties(title="Stake"),
+                    liab_chart.properties(title="Liability"),
+                ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
+                use_container_width=True,
+            )
+        else:
+            st.altair_chart(
+                stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"),
+                use_container_width=True,
+            )
+
+
+def _render_hour_bucket_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+    """Barra por faixa horaria (mesmos buckets do filtro)."""
+    if df_block.empty or "race_time_iso" not in df_block.columns:
+        return
+    base_amount = float(st.session_state.get("base_amount", 1.0))
+    scale_factor = base_amount
+    plot = df_block.copy()
+    plot["hour_bucket"] = _compute_hour_bucket_series(plot["race_time_iso"])
+    plot = plot.dropna(subset=["hour_bucket"])
+    if plot.empty:
+        return
+    plot["_pnl_stake"] = plot["pnl_stake_fixed_10"]
+    plot["_pnl_liab"] = plot["pnl_liability_fixed_10"] if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
+    bucket_order = ["08:00-12:00", "12:01-16:00", "16:01-20:00", "20:01-23:59"]
+    by_bucket = plot.groupby("hour_bucket", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
+    by_bucket = by_bucket[by_bucket["hour_bucket"].isin(bucket_order)]
+    if by_bucket.empty:
+        return
+    by_bucket["hour_bucket"] = pd.Categorical(by_bucket["hour_bucket"], categories=bucket_order, ordered=True)
+    by_bucket = by_bucket.sort_values("hour_bucket")
+    by_bucket["pnl_stake"] = by_bucket["_pnl_stake"] * scale_factor
+    if entry_kind == "lay":
+        by_bucket["pnl_liab"] = by_bucket["_pnl_liab"] * scale_factor
+    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+    bar_stake = (
+        alt.Chart(by_bucket)
+        .mark_bar()
+        .encode(
+            x=alt.X("hour_bucket:N", sort=bucket_order, title=""),
+            y=alt.Y("pnl_stake:Q", title="PnL"),
+        )
+        .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+    )
+    stake_chart = alt.layer(zero_line, bar_stake)
+    with st.expander("Desempenho por faixa horaria (PnL agregado)", expanded=False):
+        if entry_kind == "lay":
+            zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+            bar_liab = (
+                alt.Chart(by_bucket)
+                .mark_bar(color="#8888FF")
+                .encode(
+                    x=alt.X("hour_bucket:N", sort=bucket_order, title=""),
+                    y=alt.Y("pnl_liab:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+            )
+            st.altair_chart(
+                alt.vconcat(
+                    stake_chart.properties(title="Stake"),
+                    alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
+                ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
+                use_container_width=True,
+            )
+        else:
+            st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
+
+
+def _render_num_runners_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+    """Barra por numero de corredores (bucket: 1-4, 5-8, etc.)."""
+    if df_block.empty:
+        return
+    plot = df_block.copy()
+    if "num_runners_bucket" not in plot.columns and "num_runners" in plot.columns:
+        plot["num_runners_bucket"] = _bucket_num_runners(plot["num_runners"])
+    if "num_runners_bucket" not in plot.columns:
+        return
+    plot = plot.dropna(subset=["num_runners_bucket"])
+    if plot.empty:
+        return
+    base_amount = float(st.session_state.get("base_amount", 1.0))
+    scale_factor = base_amount
+    plot["_pnl_stake"] = pd.to_numeric(plot["pnl_stake_fixed_10"], errors="coerce").fillna(0.0)
+    plot["_pnl_liab"] = pd.to_numeric(plot["pnl_liability_fixed_10"], errors="coerce").fillna(0.0) if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
+    by_nr = plot.groupby("num_runners_bucket", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
+    bucket_order = [b for b in NR_BUCKET_LABELS if b in by_nr["num_runners_bucket"].tolist()]
+    if not bucket_order:
+        return
+    by_nr = by_nr[by_nr["num_runners_bucket"].isin(bucket_order)]
+    by_nr["num_runners_bucket"] = pd.Categorical(by_nr["num_runners_bucket"], categories=bucket_order, ordered=True)
+    by_nr = by_nr.sort_values("num_runners_bucket")
+    by_nr["pnl_stake"] = by_nr["_pnl_stake"] * scale_factor
+    if entry_kind == "lay":
+        by_nr["pnl_liab"] = by_nr["_pnl_liab"] * scale_factor
+    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+    bar_stake = (
+        alt.Chart(by_nr)
+        .mark_bar()
+        .encode(
+            x=alt.X("num_runners_bucket:N", sort=bucket_order, title=""),
+            y=alt.Y("pnl_stake:Q", title="PnL"),
+        )
+        .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+    )
+    stake_chart = alt.layer(zero_line, bar_stake)
+    with st.expander("Desempenho por numero de corredores (PnL agregado)", expanded=False):
+        if entry_kind == "lay":
+            zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+            bar_liab = (
+                alt.Chart(by_nr)
+                .mark_bar(color="#8888FF")
+                .encode(
+                    x=alt.X("num_runners_bucket:N", sort=bucket_order, title=""),
+                    y=alt.Y("pnl_liab:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+            )
+            st.altair_chart(
+                alt.vconcat(
+                    stake_chart.properties(title="Stake"),
+                    alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
+                ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
+                use_container_width=True,
+            )
+        else:
+            st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
+
+
+def _render_forecast_rank_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+    """Barra por forecast_rank (quando regra e forecast_odds e ha coluna forecast_rank)."""
+    if df_block.empty or "forecast_rank" not in df_block.columns:
+        return
+    base_amount = float(st.session_state.get("base_amount", 1.0))
+    scale_factor = base_amount
+    plot = df_block.copy()
+    plot["forecast_rank"] = pd.to_numeric(plot["forecast_rank"], errors="coerce")
+    plot = plot.dropna(subset=["forecast_rank"])
+    if plot.empty:
+        return
+    plot["_pnl_stake"] = plot["pnl_stake_fixed_10"]
+    plot["_pnl_liab"] = plot["pnl_liability_fixed_10"] if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
+    by_rank = plot.groupby("forecast_rank", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
+    by_rank["forecast_rank"] = by_rank["forecast_rank"].astype(int)
+    by_rank["rank_label"] = by_rank["forecast_rank"].astype(str)
+    order_labels = sorted(by_rank["rank_label"].unique(), key=lambda x: int(x))
+    if not order_labels:
+        return
+    by_rank["rank_label"] = pd.Categorical(by_rank["rank_label"], categories=order_labels, ordered=True)
+    by_rank["pnl_stake"] = by_rank["_pnl_stake"] * scale_factor
+    if entry_kind == "lay":
+        by_rank["pnl_liab"] = by_rank["_pnl_liab"] * scale_factor
+    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+    bar_stake = (
+        alt.Chart(by_rank)
+        .mark_bar()
+        .encode(
+            x=alt.X("rank_label:N", sort=order_labels, title=""),
+            y=alt.Y("pnl_stake:Q", title="PnL"),
+        )
+        .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+    )
+    stake_chart = alt.layer(zero_line, bar_stake)
+    with st.expander("Desempenho por forecast rank (PnL agregado)", expanded=False):
+        if entry_kind == "lay":
+            zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+            bar_liab = (
+                alt.Chart(by_rank)
+                .mark_bar(color="#8888FF")
+                .encode(
+                    x=alt.X("rank_label:N", sort=order_labels, title=""),
+                    y=alt.Y("pnl_liab:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH * 2, height=SMALL_CHART_HEIGHT)
+            )
+            st.altair_chart(
+                alt.vconcat(
+                    stake_chart.properties(title="Stake"),
+                    alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
+                ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
+                use_container_width=True,
+            )
+        else:
+            st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
+
+
+def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str, base_amount: float | None = None) -> None:
+    if base_amount is None:
+        base_amount = float(st.session_state.get("base_amount", 1.0))
+    working = df_block.copy()
+    if "race_ts" in working.columns:
+        working["race_ts"] = pd.to_datetime(working["race_ts"], errors="coerce")
+    elif "race_time_iso" in working.columns:
+        working["race_ts"] = pd.to_datetime(working["race_time_iso"], errors="coerce")
+    else:
+        st.info("Sem dados para compor o relatório mensal (coluna de data/hora da corrida não disponível).")
+        return
+    working = working.dropna(subset=["race_ts"])
+    if working.empty:
+        st.info("Sem dados para compor o relatório mensal.")
+        return
+
+    working["month_period"] = working["race_ts"].dt.to_period("M")
+    working["month_label"] = working["race_ts"].apply(_format_month_label)
+    rows: list[dict[str, float | str]] = []
+    for (period_val, label), grp in working.groupby(["month_period", "month_label"]):
+        summary = _compute_summary_metrics(grp, entry_kind, base_amount)
+        row: dict[str, float | str] = {
+            "Mes/Ano": label,
+            "_period": period_val,
+            "Pistas": summary["tracks"],
+            "Sinais": summary["signals"],
+            "Greens": summary["greens"],
+            "Reds": summary["reds"],
+            "Media BSP Alvo": summary["avg_bsp"],
+            "Assertividade": summary["accuracy"],
+            "Base (Stake)": summary["base_stake"],
+            "PnL Stake": summary["pnl_stake"],
+            "ROI Stake": summary["roi_stake"],
+            "Menor PnL acumulado": summary["min_pnl_stake"],
+            "Drawdown máximo (Stake)": summary["drawdown_stake"],
+        }
+        if entry_kind == "lay":
+            row.update(
+                {
+                    "Stake (Liability)": summary.get("stake_liab", 0.0),
+                    "PnL Liability": summary.get("pnl_liab", 0.0),
+                    "ROI Liability": summary.get("roi_liab", 0.0),
+                    "Menor PnL (Liability)": summary.get("min_pnl_liab", 0.0),
+                    "Drawdown max (Liability)": summary.get("drawdown_liab", 0.0),
+                }
+            )
+        rows.append(row)
+
+    monthly_df = pd.DataFrame(rows)
+    month_order: list[str] = []
+    if not monthly_df.empty:
+        monthly_df = monthly_df.sort_values("_period").drop(columns=["_period"], errors="ignore")
+        month_order = monthly_df["Mes/Ano"].tolist()
+    with st.expander(f"Relatorio mensal ({entry_kind.upper()})", expanded=False):
+        st.dataframe(monthly_df, use_container_width=True)
+        if not working.empty and "pnl_stake_fixed_10" in working.columns:
+            chart_data = working.copy()
+            chart_data["date_only"] = chart_data["race_ts"].dt.date
+            chart_data["_pnl_stake"] = pd.to_numeric(chart_data["pnl_stake_fixed_10"], errors="coerce").fillna(0.0)
+            daily_raw = (
+                chart_data.groupby(["month_label", "month_period", "date_only"], as_index=False)[["_pnl_stake"]]
+                .sum()
+                .sort_values("date_only")
+            )
+            filled_frames: list[pd.DataFrame] = []
+            for (mlabel, mperiod), grp in daily_raw.groupby(["month_label", "month_period"]):
+                try:
+                    start_date = mperiod.start_time.date()
+                    end_date = mperiod.end_time.date()
+                except Exception:
+                    start_date = grp["date_only"].min()
+                    end_date = grp["date_only"].max()
+                full_dates = pd.date_range(start_date, end_date, freq="D").date
+                base = pd.DataFrame({"date_only": full_dates})
+                merged = base.merge(grp[["date_only", "_pnl_stake"]], on="date_only", how="left")
+                merged["month_label"] = mlabel
+                merged["_pnl_stake"] = merged["_pnl_stake"].fillna(0)
+                filled_frames.append(merged)
+            daily = pd.concat(filled_frames, ignore_index=True) if filled_frames else pd.DataFrame()
+            daily = daily[daily["month_label"].notna()]
+            if not daily.empty:
+                local_scale = base_amount
+                daily["cum_stake"] = daily.groupby("month_label")["_pnl_stake"].cumsum() * local_scale
+                month_sort = month_order or list(daily["month_label"].unique())
+                col_count = min(4, max(1, len(month_sort)))
+                zero_line = alt.Chart().mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                base_line = (
+                    alt.Chart()
+                    .mark_line(color="#85b4ff")
+                    .encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%d/%m")),
+                        y=alt.Y("cum_stake:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                month_chart = (
+                    alt.layer(zero_line, base_line)
+                    .facet(
+                        facet=alt.Facet("month_label:N", sort=month_sort, title=""),
+                        columns=col_count,
+                        data=daily,
+                    )
+                    .resolve_scale(x="independent", y="independent")
+                )
+                st.markdown("**Evolucao mensal (PnL acumulado por dia)**")
+                st.altair_chart(month_chart.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+
+def render_block(
+    title_suffix: str,
+    df_block: pd.DataFrame,
+    entry_kind: str,
+    *,
+    x_axis_mode: str,
+) -> None:
+    # Evita SettingWithCopy em atribuicoes posteriores
+    df_block = df_block.copy()
+    base_amount = float(st.session_state.get("base_amount", 1.0))
+    scale_factor = base_amount
+    summary = _compute_summary_metrics(df_block, entry_kind, base_amount)
+
+    st.subheader(title_suffix)
+
+    c1, c2, c3, c4, c5, c6 = st.columns(6)
+    with c1:
+        st.metric("Pistas", summary["tracks"])
+    with c2:
+        st.metric("Sinais", summary["signals"])
+    with c3:
+        st.metric("Greens", summary["greens"])
+    with c4:
+        st.metric("Reds", summary["reds"])
+    with c5:
+        st.metric("Media BSP Alvo", f"{summary['avg_bsp']:.2f}")
+    with c6:
+        st.metric("Assertividade", f"{summary['accuracy']:.2%}")
+
+    total_base_stake = summary["base_stake"]
+    total_pnl_stake = summary["pnl_stake"]
+    roi_stake = summary["roi_stake"]
+
+    st.subheader(f"Stake (valor fixo {base_amount:.2f})")
+    st.markdown(
+        """
+            <style>
+            #stake-row [data-testid="stHorizontalBlock"] { gap: 0.25rem !important; }
+            #stake-row [data-testid="column"] { padding-left: 0.25rem !important; padding-right: 0.25rem !important; }
+            </style>
+            """,
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div id="stake-row">', unsafe_allow_html=True)
+    s1, s2, s3, s4, s5 = st.columns(5)
+    with s1:
+        st.metric(" Base (Stake)", f"{total_base_stake:.2f}")
+    with s2:
+        st.metric("PnL Stake", f"{total_pnl_stake:.2f}")
+    with s3:
+        st.metric("ROI Stake", f"{roi_stake:.2%}")
+    min_pnl = summary["min_pnl_stake"]
+    with s4:
+        st.metric("Menor PnL acumulado", f"{min_pnl:.2f}")
+    with s5:
+        st.metric("Drawdown máximo (Stake)", f"{summary['drawdown_stake']:.2f}")
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    if entry_kind == "lay":
+        total_stake_liab = summary.get("stake_liab", 0.0)
+        total_pnl_liab = summary.get("pnl_liab", 0.0)
+        roi_liab = summary.get("roi_liab", 0.0)
+        min_pnl_liab = summary.get("min_pnl_liab", 0.0)
+        drawdown_liab = summary.get("drawdown_liab", 0.0)
+        st.subheader(f"Liability (valor fixo {base_amount:.2f})")
+        st.markdown(
+            """
+                <style>
+                #liab-row [data-testid=\"stHorizontalBlock\"] { gap: 0.15rem !important; }
+                #liab-row [data-testid=\"column\"] { padding-left: 0.15rem !important; padding-right: 0.15rem !important; }
+                </style>
+                """,
+            unsafe_allow_html=True,
+        )
+        st.markdown('<div id="liab-row">', unsafe_allow_html=True)
+        r1, r2, r3, r4, r5 = st.columns(5)
+        with r1:
+            st.metric(" Stake (Liability)", f"{total_stake_liab:.2f}")
+        with r2:
+            st.metric("PnL Liability", f"{total_pnl_liab:.2f}")
+        with r3:
+            st.metric("ROI Liability", f"{roi_liab:.2%}")
+        with r4:
+            st.metric("Menor PnL (Liability)", f"{min_pnl_liab:.2f}")
+        with r5:
+            st.metric("Drawdown max (Liability)", f"{drawdown_liab:.2f}")
+        st.markdown('</div>', unsafe_allow_html=True)
+
+    plot = df_block.copy()
+    if not plot.empty and "race_time_iso" in plot.columns:
+        plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
+        plot = plot.dropna(subset=["ts"]).sort_values("ts")
+
+        if x_axis_mode == "Dia":
+            plot["date_only"] = plot["ts"].dt.date
+            daily = (
+                plot.groupby("date_only", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]]
+                .sum()
+                .sort_values("date_only")
+            )
+            daily["cum_stake"] = (daily["pnl_stake_fixed_10"] * scale_factor).cumsum()
+            daily["cum_liab"] = (daily["pnl_liability_fixed_10"] * scale_factor).cumsum()
+            with st.expander("Evolucao Stake (PnL acumulado por dia)", expanded=False):
+                zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                ch = (
+                    alt.Chart(daily)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("cum_stake:Q", title="PnL"),
+                    )
+                )
+                st.altair_chart(alt.layer(zero_line, ch).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            plot_intraday = plot.sort_values("ts").copy()
+            plot_intraday["date_only"] = plot_intraday["ts"].dt.date
+            plot_intraday["_pnl_stake_scaled"] = plot_intraday["pnl_stake_fixed_10"] * scale_factor
+            plot_intraday["intraday_cum_stake"] = plot_intraday.groupby("date_only")["_pnl_stake_scaled"].cumsum()
+            daily_min_stake = (
+                plot_intraday.groupby("date_only")["intraday_cum_stake"]
+                .min()
+                .to_frame("min_intraday_stake")
+                .reset_index()
+            )
+            daily_min_stake["min_intraday_stake"] = daily_min_stake["min_intraday_stake"].clip(upper=0.0)
+            daily_close_stake = (
+                plot_intraday.groupby("date_only")["intraday_cum_stake"]
+                .last()
+                .to_frame("close_stake")
+                .reset_index()
+            )
+            stake_dd = daily_min_stake.merge(daily_close_stake, on="date_only", how="left")
+            with st.expander("Drawdown Stake por dia (minimo intradiario)", expanded=False):
+                zero_line_dd = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                min_line = alt.Chart(stake_dd).mark_line().encode(
+                    x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                    y=alt.Y("min_intraday_stake:Q", title="Pior nivel intradiario do dia"),
+                )
+                close_line = alt.Chart(stake_dd).mark_line().encode(
+                    x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                    y=alt.Y("close_stake:Q"),
+                    color=alt.value("#06D6A0"),
+                )
+                st.altair_chart(alt.layer(zero_line_dd, min_line, close_line).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            if entry_kind == "lay":
+                with st.expander("Evolucao Liability (PnL acumulado por dia)", expanded=False):
+                    zero_line2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                    ch2 = (
+                        alt.Chart(daily)
+                        .mark_line()
+                        .encode(
+                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                            y=alt.Y("cum_liab:Q", title="PnL"),
+                        )
+                    )
+                    st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+                plot_intraday["_pnl_liab_scaled"] = plot_intraday["pnl_liability_fixed_10"] * scale_factor
+                plot_intraday["intraday_cum_liab"] = plot_intraday.groupby("date_only")["_pnl_liab_scaled"].cumsum()
+                daily_min_liab = (
+                    plot_intraday.groupby("date_only")["intraday_cum_liab"]
+                    .min()
+                    .to_frame("min_intraday_liab")
+                    .reset_index()
+                )
+                daily_min_liab["min_intraday_liab"] = daily_min_liab["min_intraday_liab"].clip(upper=0.0)
+                daily_close_liab = (
+                    plot_intraday.groupby("date_only")["intraday_cum_liab"]
+                    .last()
+                    .to_frame("close_liab")
+                    .reset_index()
+                )
+                liab_dd = daily_min_liab.merge(daily_close_liab, on="date_only", how="left")
+                with st.expander("Drawdown Liability por dia (minimo intradiario)", expanded=False):
+                    zero_line_dd2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                    min_line_liab = alt.Chart(liab_dd).mark_line().encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("min_intraday_liab:Q", title="Pior nivel intradiario do dia"),
+                    )
+                    close_line_liab = alt.Chart(liab_dd).mark_line().encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("close_liab:Q"),
+                        color=alt.value("#FDE74C"),
+                    )
+                    st.altair_chart(alt.layer(zero_line_dd2, min_line_liab, close_line_liab).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+        else:
+            plot["bet_idx"] = range(1, len(plot) + 1)
+            plot["cum_stake"] = (plot["pnl_stake_fixed_10"] * scale_factor).cumsum()
+            if entry_kind == "lay":
+                plot["cum_liab"] = (plot["pnl_liability_fixed_10"] * scale_factor).cumsum()
+            with st.expander("Evolucao Stake (PnL acumulado por bet)", expanded=False):
+                zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                ch = (
+                    alt.Chart(plot)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("bet_idx:Q", title="Bet #"),
+                        y=alt.Y("cum_stake:Q", title="PnL"),
+                    )
+                )
+                st.altair_chart(alt.layer(zero_line, ch).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            if entry_kind == "lay":
+                with st.expander("Evolucao Liability (PnL acumulado por bet)", expanded=False):
+                    zero_line2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
+                    ch2 = (
+                        alt.Chart(plot)
+                        .mark_line()
+                        .encode(
+                            x=alt.X("bet_idx:Q", title="Bet #"),
+                            y=alt.Y("cum_liab:Q", title="PnL"),
+                        )
+                    )
+                    st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+    _render_weekday_perf(df_block, entry_kind)
+    _render_hour_bucket_perf(df_block, entry_kind)
+    _render_num_runners_perf(df_block, entry_kind)
+    _render_forecast_rank_perf(df_block, entry_kind)
+    _render_monthly_table(df_block, entry_kind, base_amount)
+
+    show_cols = [
+        "date",
+        "track_name",
+        "category_token",
+        "race_time_iso",
+        "num_runners",
+        "total_matched_volume",
+        "tf_top1",
+        "tf_top2",
+        "tf_top3",
+        "vol_top1",
+        "vol_top2",
+        "vol_top3",
+        "second_name_by_volume",
+        "third_name_by_volume",
+        "pct_diff_second_vs_third",
+    ]
+    if entry_kind == "lay":
+        show_cols += [
+            "lay_target_name",
+            "lay_target_bsp",
+            "stake_fixed_10",
+            "liability_from_stake_fixed_10",
+            "stake_for_liability_10",
+            "liability_fixed_10",
+            "win_lose",
+            "is_green",
+            "pnl_stake_fixed_10",
+            "pnl_liability_fixed_10",
+            "roi_row_stake_fixed_10",
+            "roi_row_liability_fixed_10",
+        ]
+    else:
+        show_cols += [
+            "back_target_name",
+            "back_target_bsp",
+            "stake_fixed_10",
+            "win_lose",
+            "is_green",
+            "pnl_stake_fixed_10",
+            "roi_row_stake_fixed_10",
+        ]
+    missing = [c for c in show_cols if c not in df_block.columns]
+    for c in missing:
+        df_block[c] = ""
+    table_label = f"Tabela {title_suffix}"
+    with st.expander(table_label, expanded=False):
+        st.dataframe(df_block[show_cols], use_container_width=True)
+
+
+# Gráficos menores e cruzados (portados do modelo)
+def _render_small_charts(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+    plot2 = df_block.copy()
+    if plot2.empty or "race_time_iso" not in plot2.columns:
+        return
+    plot2["ts"] = pd.to_datetime(plot2["race_time_iso"], errors="coerce")
+    plot2 = plot2.dropna(subset=["ts"]).sort_values("ts")
+    plot2["date_only"] = plot2["ts"].dt.date
+    local_scale = float(st.session_state.get("base_amount", 1.0))
+
+    # Por pista
+    if x_axis_mode == "Dia":
+        td = plot2.groupby(["track_name", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
+        if not td.empty:
+            td["cum"] = td.groupby("track_name")["pnl_stake_fixed_10"].cumsum() * local_scale
+            track_counts = plot2.groupby("track_name", as_index=False).size().rename(columns={"size": "count"})
+            td = td.merge(track_counts, on="track_name", how="left")
+            td["count"] = td["count"].fillna(0).astype(int)
+            td["track_title"] = td["track_name"].astype(str) + " (" + td["count"].astype(str) + ")"
+            st.subheader(f"Evolucao por pista (PnL acumulado) - {entry_kind.upper()}")
+            base_tracks = (
+                alt.Chart(td)
+                .mark_line()
+                .encode(
+                    x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                    y=alt.Y("cum:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+            )
+            zero_line_t = alt.Chart(td).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+            chart_tracks = alt.layer(zero_line_t, base_tracks).facet(facet="track_title:N", columns=4)
+            st.altair_chart(chart_tracks.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+    else:
+        plot2["bet_idx"] = plot2.groupby("track_name").cumcount() + 1
+        plot2["cum"] = plot2.groupby("track_name")["pnl_stake_fixed_10"].cumsum() * local_scale
+        td = plot2[["track_name", "bet_idx", "cum"]].copy()
+        if not td.empty:
+            track_counts = plot2.groupby("track_name", as_index=False).size().rename(columns={"size": "count"})
+            td = td.merge(track_counts, on="track_name", how="left")
+            td["count"] = td["count"].fillna(0).astype(int)
+            td["track_title"] = td["track_name"].astype(str) + " (" + td["count"].astype(str) + ")"
+            st.subheader(f"Evolucao por pista (PnL acumulado) - {entry_kind.upper()}")
+            base_tracks = (
+                alt.Chart(td)
+                .mark_line()
+                .encode(
+                    x=alt.X("bet_idx:Q", title="Bet #"),
+                    y=alt.Y("cum:Q", title="PnL"),
+                )
+                .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+            )
+            zero_line_t = alt.Chart(td).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+            chart_tracks = alt.layer(zero_line_t, base_tracks).facet(facet="track_title:N", columns=4)
+            st.altair_chart(chart_tracks.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+    # Por categoria
+    if "category" in plot2.columns:
+        cd = plot2[plot2["category"].astype(str).str.len() > 0].copy()
+        if not cd.empty:
+            cat_counts = cd.groupby("category", as_index=False).size().rename(columns={"size": "count"})
+            if x_axis_mode == "Dia":
+                cd = cd.groupby(["category", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
+                cd = cd.merge(cat_counts, on="category", how="left")
+                cd["count"] = cd["count"].fillna(0).astype(int)
+                cd["cum"] = cd.groupby("category")["pnl_stake_fixed_10"].cumsum() * local_scale
+                cd["category_title"] = cd["category"].astype(str) + " (" + cd["count"].astype(str) + ")"
+                st.subheader(f"Evolucao por categoria (PnL acumulado) - {entry_kind.upper()}")
+                base_cats = (
+                    alt.Chart(cd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_c = alt.Chart(cd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                chart_cats = alt.layer(zero_line_c, base_cats).facet(facet="category_title:N", columns=4)
+                st.altair_chart(chart_cats.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            else:
+                cd["bet_idx"] = cd.groupby("category").cumcount() + 1
+                cd["cum"] = cd.groupby("category")["pnl_stake_fixed_10"].cumsum() * local_scale
+                cd = cd.merge(cat_counts, on="category", how="left")
+                cd["count"] = cd["count"].fillna(0).astype(int)
+                cd["category_title"] = cd["category"].astype(str) + " (" + cd["count"].astype(str) + ")"
+                st.subheader(f"Evolucao por categoria (PnL acumulado) - {entry_kind.upper()}")
+                base_cats = (
+                    alt.Chart(cd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("bet_idx:Q", title="Bet #"),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_c = alt.Chart(cd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                chart_cats = alt.layer(zero_line_c, base_cats).facet(facet="category_title:N", columns=4)
+                st.altair_chart(chart_cats.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+    # Por subcategoria
+    if "category_token" in plot2.columns:
+        sd = plot2[plot2["category_token"].astype(str).str.len() > 0].copy()
+        if not sd.empty:
+            sub_counts = sd.groupby("category_token", as_index=False).size().rename(columns={"size": "count"})
+
+            def _subkey(x: str) -> tuple[str, int]:
+                m = re.match(r"^([A-Z]+)(\d+)$", str(x))
+                if m:
+                    return (m.group(1), int(m.group(2)))
+                m2 = re.match(r"^([A-Z]+)", str(x))
+                return ((m2.group(1) if m2 else str(x)), 0)
+
+            ordered_tokens = sorted(sub_counts["category_token"].astype(str).unique().tolist(), key=_subkey)
+            if x_axis_mode == "Dia":
+                sd = sd.groupby(["category_token", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
+                sd = sd.merge(sub_counts, on="category_token", how="left")
+                sd["count"] = sd["count"].fillna(0).astype(int)
+                sd["cum"] = sd.groupby("category_token")["pnl_stake_fixed_10"].cumsum() * local_scale
+                sd["subcat_title"] = sd["category_token"].astype(str) + " (" + sd["count"].astype(str) + ")"
+                sd["category_token"] = pd.Categorical(sd["category_token"], categories=ordered_tokens, ordered=True)
+                st.subheader(f"Evolucao por subcategoria (PnL acumulado) - {entry_kind.upper()}")
+                base_sub = (
+                    alt.Chart(sd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_s = alt.Chart(sd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                count_text_s = (
+                    alt.Chart(sd)
+                    .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
+                    .encode(text=alt.Text("count:Q", format=".0f"))
+                )
+                chart_sub = alt.layer(zero_line_s, base_sub, count_text_s).facet(
+                    facet=alt.Facet("category_token:N", sort=ordered_tokens, header=alt.Header(title="subcat_title")),
+                    columns=4,
+                )
+                st.altair_chart(chart_sub.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            else:
+                sd["bet_idx"] = sd.groupby("category_token").cumcount() + 1
+                sd["cum"] = sd.groupby("category_token")["pnl_stake_fixed_10"].cumsum() * local_scale
+                sd = sd.merge(sub_counts, on="category_token", how="left")
+                sd["count"] = sd["count"].fillna(0).astype(int)
+                sd["subcat_title"] = sd["category_token"].astype(str) + " (" + sd["count"].astype(str) + ")"
+                sd["category_token"] = pd.Categorical(sd["category_token"], categories=ordered_tokens, ordered=True)
+                st.subheader(f"Evolucao por subcategoria (PnL acumulado) - {entry_kind.upper()}")
+                base_sub = (
+                    alt.Chart(sd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("bet_idx:Q", title="Bet #"),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_s = alt.Chart(sd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                count_text_s = (
+                    alt.Chart(sd)
+                    .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
+                    .encode(text=alt.Text("count:Q", format=".0f"))
+                )
+                chart_sub = alt.layer(zero_line_s, base_sub, count_text_s).facet(
+                    facet=alt.Facet("category_token:N", sort=ordered_tokens, header=alt.Header(title="subcat_title")),
+                    columns=4,
+                )
+                st.altair_chart(chart_sub.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+    # Por numero de corredores (faixas)
+    if "num_runners_bucket" in plot2.columns:
+        nd = plot2.dropna(subset=["num_runners_bucket"]).copy()
+        if not nd.empty:
+            nd["nr_bucket"] = pd.Categorical(nd["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
+            nr_counts = nd.groupby("nr_bucket", as_index=False, observed=False).size().rename(columns={"size": "count"})
+            if x_axis_mode == "Dia":
+                nd = (
+                    nd.groupby(["nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]]
+                    .sum()
+                    .sort_values("date_only")
+                )
+                nd = nd.merge(nr_counts, on="nr_bucket", how="left")
+                nd["count"] = nd["count"].fillna(0).astype(int)
+                nd["cum"] = nd.groupby("nr_bucket", observed=False)["pnl_stake_fixed_10"].cumsum() * local_scale
+                nd["nr_title"] = nd["nr_bucket"].astype(str) + " (" + nd["count"].astype(str) + ")"
+                st.subheader(f"Evolucao por numero de corredores (PnL acumulado) - {entry_kind.upper()}")
+                base_nr = (
+                    alt.Chart(nd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_n = alt.Chart(nd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                chart_nr = alt.layer(zero_line_n, base_nr).facet(
+                    facet=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
+                    columns=4,
+                )
+                st.altair_chart(chart_nr.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+            else:
+                nd["bet_idx"] = nd.groupby("nr_bucket", observed=False).cumcount() + 1
+                nd["cum"] = nd.groupby("nr_bucket", observed=False)["pnl_stake_fixed_10"].cumsum() * local_scale
+                nd = nd.merge(nr_counts, on="nr_bucket", how="left")
+                nd["count"] = nd["count"].fillna(0).astype(int)
+                nd["nr_title"] = nd["nr_bucket"].astype(str) + " (" + nd["count"].astype(str) + ")"
+                st.subheader(f"Evolucao por numero de corredores (PnL acumulado) - {entry_kind.upper()}")
+                base_nr = (
+                    alt.Chart(nd)
+                    .mark_line()
+                    .encode(
+                        x=alt.X("bet_idx:Q", title="Bet #"),
+                        y=alt.Y("cum:Q", title="PnL"),
+                    )
+                    .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+                )
+                zero_line_n = alt.Chart(nd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+                chart_nr = alt.layer(zero_line_n, base_nr).facet(
+                    facet=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
+                    columns=4,
+                )
+                st.altair_chart(chart_nr.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+
+def _render_cross_nr_category(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+    plot = df_block.copy()
+    if plot.empty or "num_runners_bucket" not in plot.columns or "category" not in plot.columns or "race_time_iso" not in plot.columns:
+        return
+    plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
+    plot = plot.dropna(subset=["ts"]).sort_values("ts")
+    plot["date_only"] = plot["ts"].dt.date
+    local_scale = float(st.session_state.get("base_amount", 1.0))
+    plot["nr_bucket"] = pd.Categorical(plot["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
+    counts = plot.groupby(["category", "nr_bucket"], as_index=False, observed=False).size().rename(columns={"size": "count"})
+    if x_axis_mode == "Dia":
+        agg = plot.groupby(["category", "nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
+        agg = agg.merge(counts, on=["category", "nr_bucket"], how="left")
+        agg["count"] = agg["count"].fillna(0).astype(int)
+        agg["cum"] = agg.groupby(["category", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
+        agg["facet_col"] = agg["category"].astype(str) + " (" + agg["count"].astype(str) + ")"
+        base = (
+            alt.Chart(agg)
+            .mark_line()
+            .encode(
+                x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                y=alt.Y("cum:Q", title="PnL"),
+            )
+            .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+        )
+    else:
+        plot["bet_idx"] = plot.groupby(["category", "nr_bucket"], observed=False).cumcount() + 1
+        plot["cum"] = plot.groupby(["category", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
+        agg = plot[["category", "nr_bucket", "bet_idx", "cum"]].copy()
+        agg = agg.merge(counts, on=["category", "nr_bucket"], how="left")
+        agg["count"] = agg["count"].fillna(0).astype(int)
+        agg["facet_col"] = agg["category"].astype(str) + " (" + agg["count"].astype(str) + ")"
+        base = (
+            alt.Chart(agg)
+            .mark_line()
+            .encode(
+                x=alt.X("bet_idx:Q", title="Bet #"),
+                y=alt.Y("cum:Q", title="PnL"),
+            )
+            .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+        )
+    zero = alt.Chart(agg).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+    count_text = (
+        alt.Chart(agg)
+        .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
+        .encode(text=alt.Text("count:Q", format=".0f"))
+    )
+    st.subheader(f"Evolucao por categoria  numero de corredores - {entry_kind.upper()}")
+    ch = alt.layer(zero, base, count_text).facet(
+        row=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
+        column=alt.Facet("facet_col:N", header=alt.Header(title="")),
+    )
+    st.altair_chart(ch.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+
+def _render_cross_nr_track(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+    plot = df_block.copy()
+    if plot.empty or "num_runners_bucket" not in plot.columns or "race_time_iso" not in plot.columns:
+        return
+    plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
+    plot = plot.dropna(subset=["ts"]).sort_values("ts")
+    plot["date_only"] = plot["ts"].dt.date
+    local_scale = float(st.session_state.get("base_amount", 1.0))
+    top_k = 12
+    track_sizes = plot.groupby("track_name", as_index=False).size().rename(columns={"size": "count"}).sort_values("count", ascending=False)
+    top_tracks = set(track_sizes.head(top_k)["track_name"].tolist())
+    plot = plot[plot["track_name"].isin(top_tracks)]
+    plot["nr_bucket"] = pd.Categorical(plot["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
+    counts = plot.groupby(["track_name", "nr_bucket"], as_index=False, observed=False).size().rename(columns={"size": "count"})
+    plot = plot.merge(track_sizes[["track_name", "count"]].rename(columns={"count": "track_total"}), on="track_name", how="left")
+    if x_axis_mode == "Dia":
+        agg = plot.groupby(["track_name", "nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
+        agg = agg.merge(counts, on=["track_name", "nr_bucket"], how="left")
+        agg["count"] = agg["count"].fillna(0).astype(int)
+        agg["cum"] = agg.groupby(["track_name", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
+        agg["facet_col"] = agg["track_name"].astype(str) + " (" + agg["count"].astype(str) + ")"
+        base = (
+            alt.Chart(agg)
+            .mark_line()
+            .encode(
+                x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
+                y=alt.Y("cum:Q", title="PnL"),
+            )
+            .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+        )
+    else:
+        plot["bet_idx"] = plot.groupby(["track_name", "nr_bucket"], observed=False).cumcount() + 1
+        plot["cum"] = plot.groupby(["track_name", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
+        agg = plot[["track_name", "nr_bucket", "bet_idx", "cum"]].copy()
+        agg = agg.merge(counts, on=["track_name", "nr_bucket"], how="left")
+        agg["count"] = agg["count"].fillna(0).astype(int)
+        agg["facet_col"] = agg["track_name"].astype(str) + " (" + agg["count"].astype(str) + ")"
+        base = (
+            alt.Chart(agg)
+            .mark_line()
+            .encode(
+                x=alt.X("bet_idx:Q", title="Bet #"),
+                y=alt.Y("cum:Q", title="PnL"),
+            )
+            .properties(width=SMALL_CHART_WIDTH, height=SMALL_CHART_HEIGHT)
+        )
+    zero = alt.Chart(agg).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
+    count_text = (
+        alt.Chart(agg)
+        .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
+        .encode(text=alt.Text("count:Q", format=".0f"))
+    )
+    st.subheader(f"Evolucao por pista  numero de corredores - {entry_kind.upper()}")
+    ch = alt.layer(zero, base, count_text).facet(
+        row=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
+        column=alt.Facet("facet_col:N", header=alt.Header(title="")),
+    )
+    st.altair_chart(ch.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
+
+
 def main() -> None:
     st.set_page_config(page_title="Sinais LAY/BACK - Cavalos", layout="wide")
     require_login()
     st.title("Sinais LAY/BACK - Estratégias Cavalos")
     col_nav, _ = st.columns([2, 10])
     col_nav.link_button("🐕 Ir para Galgos", "http://localhost:8501", use_container_width=True)
-
-    small_width = 360
-    small_height = 180
 
     # CSS global: limita altura dos multiselects (chips e lista) com rolagem
     st.markdown(
@@ -2711,968 +3669,78 @@ def main() -> None:
         help="Altere entre datas ou sequencia de apostas",
     )
 
-    def _render_weekday_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
-        if df_block.empty or "race_time_iso" not in df_block.columns:
-            return
-        base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = base_amount
-        plot = df_block.copy()
-        plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
-        plot = plot.dropna(subset=["ts"]).sort_values("ts")
-        if plot.empty:
-            return
-        plot["date_only"] = plot["ts"].dt.date
-        daily = (
-            plot.groupby("date_only", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]]
-            .sum()
-            .sort_values("date_only")
-        )
-        daily["weekday"] = pd.to_datetime(daily["date_only"]).dt.weekday
-        wd_order = [0, 1, 2, 3, 4, 5, 6]
-        wd_names = {0: "Seg", 1: "Ter", 2: "Qua", 3: "Qui", 4: "Sex", 5: "Sab", 6: "Dom"}
-        wd_order_names = [wd_names[w] for w in wd_order]
-        by_wd = daily.groupby("weekday", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]].sum()
-        by_wd["weekday_name"] = by_wd["weekday"].map(wd_names)
-        by_wd["weekday_name"] = pd.Categorical(by_wd["weekday_name"], categories=wd_order_names, ordered=True)
-        by_wd["pnl_stake"] = by_wd["pnl_stake_fixed_10"] * scale_factor
-        if entry_kind == "lay":
-            by_wd["pnl_liab"] = by_wd["pnl_liability_fixed_10"] * scale_factor
-
-        zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-        bar_stake = (
-            alt.Chart(by_wd)
-            .mark_bar()
-            .encode(
-                x=alt.X("weekday_name:N", sort=wd_order_names, title=""),
-                y=alt.Y("pnl_stake:Q", title="PnL"),
-            )
-            .properties(width=small_width * 2, height=small_height)
-        )
-        stake_chart = alt.layer(zero_line, bar_stake)
-        with st.expander("Desempenho por dia da semana (PnL agregado)", expanded=False):
-            if entry_kind == "lay":
-                zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                bar_liab = (
-                    alt.Chart(by_wd)
-                    .mark_bar(color="#8888FF")
-                    .encode(
-                        x=alt.X("weekday_name:N", sort=wd_order_names, title=""),
-                        y=alt.Y("pnl_liab:Q", title="PnL"),
-                    )
-                    .properties(width=small_width * 2, height=small_height)
-                )
-                liab_chart = alt.layer(zero_line_liab, bar_liab)
-                st.altair_chart(
-                    alt.vconcat(
-                        stake_chart.properties(title="Stake"),
-                        liab_chart.properties(title="Liability"),
-                    ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
-                    use_container_width=True,
-                )
-            else:
-                st.altair_chart(
-                    stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"),
-                    use_container_width=True,
-                )
-
-    def _render_hour_bucket_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
-        """Barra por faixa horaria (mesmos buckets do filtro)."""
-        if df_block.empty or "race_time_iso" not in df_block.columns:
-            return
-        base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = base_amount
-        plot = df_block.copy()
-        plot["hour_bucket"] = _compute_hour_bucket_series(plot["race_time_iso"])
-        plot = plot.dropna(subset=["hour_bucket"])
-        if plot.empty:
-            return
-        plot["_pnl_stake"] = plot["pnl_stake_fixed_10"]
-        plot["_pnl_liab"] = plot["pnl_liability_fixed_10"] if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
-        bucket_order = ["08:00-12:00", "12:01-16:00", "16:01-20:00", "20:01-23:59"]
-        by_bucket = plot.groupby("hour_bucket", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
-        by_bucket = by_bucket[by_bucket["hour_bucket"].isin(bucket_order)]
-        if by_bucket.empty:
-            return
-        by_bucket["hour_bucket"] = pd.Categorical(by_bucket["hour_bucket"], categories=bucket_order, ordered=True)
-        by_bucket = by_bucket.sort_values("hour_bucket")
-        by_bucket["pnl_stake"] = by_bucket["_pnl_stake"] * scale_factor
-        if entry_kind == "lay":
-            by_bucket["pnl_liab"] = by_bucket["_pnl_liab"] * scale_factor
-        zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-        bar_stake = (
-            alt.Chart(by_bucket)
-            .mark_bar()
-            .encode(
-                x=alt.X("hour_bucket:N", sort=bucket_order, title=""),
-                y=alt.Y("pnl_stake:Q", title="PnL"),
-            )
-            .properties(width=small_width * 2, height=small_height)
-        )
-        stake_chart = alt.layer(zero_line, bar_stake)
-        with st.expander("Desempenho por faixa horaria (PnL agregado)", expanded=False):
-            if entry_kind == "lay":
-                zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                bar_liab = (
-                    alt.Chart(by_bucket)
-                    .mark_bar(color="#8888FF")
-                    .encode(
-                        x=alt.X("hour_bucket:N", sort=bucket_order, title=""),
-                        y=alt.Y("pnl_liab:Q", title="PnL"),
-                    )
-                    .properties(width=small_width * 2, height=small_height)
-                )
-                st.altair_chart(
-                    alt.vconcat(
-                        stake_chart.properties(title="Stake"),
-                        alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
-                    ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
-                    use_container_width=True,
-                )
-            else:
-                st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
-
-    def _render_num_runners_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
-        """Barra por numero de corredores (bucket: 1-4, 5-8, etc.)."""
-        if df_block.empty:
-            return
-        plot = df_block.copy()
-        if "num_runners_bucket" not in plot.columns and "num_runners" in plot.columns:
-            plot["num_runners_bucket"] = _bucket_num_runners(plot["num_runners"])
-        if "num_runners_bucket" not in plot.columns:
-            return
-        plot = plot.dropna(subset=["num_runners_bucket"])
-        if plot.empty:
-            return
-        base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = base_amount
-        plot["_pnl_stake"] = pd.to_numeric(plot["pnl_stake_fixed_10"], errors="coerce").fillna(0.0)
-        plot["_pnl_liab"] = pd.to_numeric(plot["pnl_liability_fixed_10"], errors="coerce").fillna(0.0) if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
-        by_nr = plot.groupby("num_runners_bucket", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
-        bucket_order = [b for b in NR_BUCKET_LABELS if b in by_nr["num_runners_bucket"].tolist()]
-        if not bucket_order:
-            return
-        by_nr = by_nr[by_nr["num_runners_bucket"].isin(bucket_order)]
-        by_nr["num_runners_bucket"] = pd.Categorical(by_nr["num_runners_bucket"], categories=bucket_order, ordered=True)
-        by_nr = by_nr.sort_values("num_runners_bucket")
-        by_nr["pnl_stake"] = by_nr["_pnl_stake"] * scale_factor
-        if entry_kind == "lay":
-            by_nr["pnl_liab"] = by_nr["_pnl_liab"] * scale_factor
-        zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-        bar_stake = (
-            alt.Chart(by_nr)
-            .mark_bar()
-            .encode(
-                x=alt.X("num_runners_bucket:N", sort=bucket_order, title=""),
-                y=alt.Y("pnl_stake:Q", title="PnL"),
-            )
-            .properties(width=small_width * 2, height=small_height)
-        )
-        stake_chart = alt.layer(zero_line, bar_stake)
-        with st.expander("Desempenho por numero de corredores (PnL agregado)", expanded=False):
-            if entry_kind == "lay":
-                zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                bar_liab = (
-                    alt.Chart(by_nr)
-                    .mark_bar(color="#8888FF")
-                    .encode(
-                        x=alt.X("num_runners_bucket:N", sort=bucket_order, title=""),
-                        y=alt.Y("pnl_liab:Q", title="PnL"),
-                    )
-                    .properties(width=small_width * 2, height=small_height)
-                )
-                st.altair_chart(
-                    alt.vconcat(
-                        stake_chart.properties(title="Stake"),
-                        alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
-                    ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
-                    use_container_width=True,
-                )
-            else:
-                st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
-
-    def _render_forecast_rank_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
-        """Barra por forecast_rank (quando regra e forecast_odds e ha coluna forecast_rank)."""
-        if df_block.empty or "forecast_rank" not in df_block.columns:
-            return
-        base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = base_amount
-        plot = df_block.copy()
-        plot["forecast_rank"] = pd.to_numeric(plot["forecast_rank"], errors="coerce")
-        plot = plot.dropna(subset=["forecast_rank"])
-        if plot.empty:
-            return
-        plot["_pnl_stake"] = plot["pnl_stake_fixed_10"]
-        plot["_pnl_liab"] = plot["pnl_liability_fixed_10"] if entry_kind == "lay" else pd.Series(0.0, index=plot.index)
-        by_rank = plot.groupby("forecast_rank", as_index=False)[["_pnl_stake", "_pnl_liab"]].sum()
-        by_rank["forecast_rank"] = by_rank["forecast_rank"].astype(int)
-        by_rank["rank_label"] = by_rank["forecast_rank"].astype(str)
-        order_labels = sorted(by_rank["rank_label"].unique(), key=lambda x: int(x))
-        if not order_labels:
-            return
-        by_rank["rank_label"] = pd.Categorical(by_rank["rank_label"], categories=order_labels, ordered=True)
-        by_rank["pnl_stake"] = by_rank["_pnl_stake"] * scale_factor
-        if entry_kind == "lay":
-            by_rank["pnl_liab"] = by_rank["_pnl_liab"] * scale_factor
-        zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-        bar_stake = (
-            alt.Chart(by_rank)
-            .mark_bar()
-            .encode(
-                x=alt.X("rank_label:N", sort=order_labels, title=""),
-                y=alt.Y("pnl_stake:Q", title="PnL"),
-            )
-            .properties(width=small_width * 2, height=small_height)
-        )
-        stake_chart = alt.layer(zero_line, bar_stake)
-        with st.expander("Desempenho por forecast rank (PnL agregado)", expanded=False):
-            if entry_kind == "lay":
-                zero_line_liab = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                bar_liab = (
-                    alt.Chart(by_rank)
-                    .mark_bar(color="#8888FF")
-                    .encode(
-                        x=alt.X("rank_label:N", sort=order_labels, title=""),
-                        y=alt.Y("pnl_liab:Q", title="PnL"),
-                    )
-                    .properties(width=small_width * 2, height=small_height)
-                )
-                st.altair_chart(
-                    alt.vconcat(
-                        stake_chart.properties(title="Stake"),
-                        alt.layer(zero_line_liab, bar_liab).properties(title="Liability"),
-                    ).resolve_scale(y="independent").configure_view(stroke="#888", strokeWidth=1),
-                    use_container_width=True,
-                )
-            else:
-                st.altair_chart(stake_chart.configure_view(stroke="#888", strokeWidth=1).properties(title="Stake"), use_container_width=True)
-
-    def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str, base_amount: float | None = None) -> None:
-        if base_amount is None:
-            base_amount = float(st.session_state.get("base_amount", 1.0))
-        working = df_block.copy()
-        if "race_ts" in working.columns:
-            working["race_ts"] = pd.to_datetime(working["race_ts"], errors="coerce")
-        elif "race_time_iso" in working.columns:
-            working["race_ts"] = pd.to_datetime(working["race_time_iso"], errors="coerce")
-        else:
-            st.info("Sem dados para compor o relatório mensal (coluna de data/hora da corrida não disponível).")
-            return
-        working = working.dropna(subset=["race_ts"])
-        if working.empty:
-            st.info("Sem dados para compor o relatório mensal.")
-            return
-
-        working["month_period"] = working["race_ts"].dt.to_period("M")
-        working["month_label"] = working["race_ts"].apply(_format_month_label)
-        rows: list[dict[str, float | str]] = []
-        for (period_val, label), grp in working.groupby(["month_period", "month_label"]):
-            summary = _compute_summary_metrics(grp, entry_kind, base_amount)
-            row: dict[str, float | str] = {
-                "Mes/Ano": label,
-                "_period": period_val,
-                "Pistas": summary["tracks"],
-                "Sinais": summary["signals"],
-                "Greens": summary["greens"],
-                "Reds": summary["reds"],
-                "Media BSP Alvo": summary["avg_bsp"],
-                "Assertividade": summary["accuracy"],
-                "Base (Stake)": summary["base_stake"],
-                "PnL Stake": summary["pnl_stake"],
-                "ROI Stake": summary["roi_stake"],
-                "Menor PnL acumulado": summary["min_pnl_stake"],
-                "Drawdown máximo (Stake)": summary["drawdown_stake"],
-            }
-            if entry_kind == "lay":
-                row.update(
-                    {
-                        "Stake (Liability)": summary.get("stake_liab", 0.0),
-                        "PnL Liability": summary.get("pnl_liab", 0.0),
-                        "ROI Liability": summary.get("roi_liab", 0.0),
-                        "Menor PnL (Liability)": summary.get("min_pnl_liab", 0.0),
-                        "Drawdown max (Liability)": summary.get("drawdown_liab", 0.0),
-                    }
-                )
-            rows.append(row)
-
-        monthly_df = pd.DataFrame(rows)
-        month_order: list[str] = []
-        if not monthly_df.empty:
-            monthly_df = monthly_df.sort_values("_period").drop(columns=["_period"], errors="ignore")
-            month_order = monthly_df["Mes/Ano"].tolist()
-        with st.expander(f"Relatorio mensal ({entry_kind.upper()})", expanded=False):
-            st.dataframe(monthly_df, use_container_width=True)
-            if not working.empty and "pnl_stake_fixed_10" in working.columns:
-                chart_data = working.copy()
-                chart_data["date_only"] = chart_data["race_ts"].dt.date
-                chart_data["_pnl_stake"] = pd.to_numeric(chart_data["pnl_stake_fixed_10"], errors="coerce").fillna(0.0)
-                daily_raw = (
-                    chart_data.groupby(["month_label", "month_period", "date_only"], as_index=False)[["_pnl_stake"]]
-                    .sum()
-                    .sort_values("date_only")
-                )
-                filled_frames: list[pd.DataFrame] = []
-                for (mlabel, mperiod), grp in daily_raw.groupby(["month_label", "month_period"]):
-                    try:
-                        start_date = mperiod.start_time.date()
-                        end_date = mperiod.end_time.date()
-                    except Exception:
-                        start_date = grp["date_only"].min()
-                        end_date = grp["date_only"].max()
-                    full_dates = pd.date_range(start_date, end_date, freq="D").date
-                    base = pd.DataFrame({"date_only": full_dates})
-                    merged = base.merge(grp[["date_only", "_pnl_stake"]], on="date_only", how="left")
-                    merged["month_label"] = mlabel
-                    merged["_pnl_stake"] = merged["_pnl_stake"].fillna(0)
-                    filled_frames.append(merged)
-                daily = pd.concat(filled_frames, ignore_index=True) if filled_frames else pd.DataFrame()
-                daily = daily[daily["month_label"].notna()]
-                if not daily.empty:
-                    local_scale = base_amount
-                    daily["cum_stake"] = daily.groupby("month_label")["_pnl_stake"].cumsum() * local_scale
-                    month_sort = month_order or list(daily["month_label"].unique())
-                    col_count = min(4, max(1, len(month_sort)))
-                    zero_line = alt.Chart().mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    base_line = (
-                        alt.Chart()
-                        .mark_line(color="#85b4ff")
-                        .encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%d/%m")),
-                            y=alt.Y("cum_stake:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    month_chart = (
-                        alt.layer(zero_line, base_line)
-                        .facet(
-                            facet=alt.Facet("month_label:N", sort=month_sort, title=""),
-                            columns=col_count,
-                            data=daily,
-                        )
-                        .resolve_scale(x="independent", y="independent")
-                    )
-                    st.markdown("**Evolucao mensal (PnL acumulado por dia)**")
-                    st.altair_chart(month_chart.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-    def render_block(title_suffix: str, df_block: pd.DataFrame, entry_kind: str) -> None:
-        # Evita SettingWithCopy em atribuicoes posteriores
-        df_block = df_block.copy()
-        base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = base_amount
-        summary = _compute_summary_metrics(df_block, entry_kind, base_amount)
-
-        st.subheader(title_suffix)
-
-        c1, c2, c3, c4, c5, c6 = st.columns(6)
-        with c1:
-            st.metric("Pistas", summary["tracks"])
-        with c2:
-            st.metric("Sinais", summary["signals"])
-        with c3:
-            st.metric("Greens", summary["greens"])
-        with c4:
-            st.metric("Reds", summary["reds"])
-        with c5:
-            st.metric("Media BSP Alvo", f"{summary['avg_bsp']:.2f}")
-        with c6:
-            st.metric("Assertividade", f"{summary['accuracy']:.2%}")
-
-        total_base_stake = summary["base_stake"]
-        total_pnl_stake = summary["pnl_stake"]
-        roi_stake = summary["roi_stake"]
-
-        st.subheader(f"Stake (valor fixo {base_amount:.2f})")
-        st.markdown(
-            """
-            <style>
-            #stake-row [data-testid="stHorizontalBlock"] { gap: 0.25rem !important; }
-            #stake-row [data-testid="column"] { padding-left: 0.25rem !important; padding-right: 0.25rem !important; }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
-        st.markdown('<div id="stake-row">', unsafe_allow_html=True)
-        s1, s2, s3, s4, s5 = st.columns(5)
-        with s1:
-            st.metric(" Base (Stake)", f"{total_base_stake:.2f}")
-        with s2:
-            st.metric("PnL Stake", f"{total_pnl_stake:.2f}")
-        with s3:
-            st.metric("ROI Stake", f"{roi_stake:.2%}")
-        min_pnl = summary["min_pnl_stake"]
-        with s4:
-            st.metric("Menor PnL acumulado", f"{min_pnl:.2f}")
-        with s5:
-            st.metric("Drawdown máximo (Stake)", f"{summary['drawdown_stake']:.2f}")
-        st.markdown('</div>', unsafe_allow_html=True)
-
-        if entry_kind == "lay":
-            total_stake_liab = summary.get("stake_liab", 0.0)
-            total_pnl_liab = summary.get("pnl_liab", 0.0)
-            roi_liab = summary.get("roi_liab", 0.0)
-            min_pnl_liab = summary.get("min_pnl_liab", 0.0)
-            drawdown_liab = summary.get("drawdown_liab", 0.0)
-            st.subheader(f"Liability (valor fixo {base_amount:.2f})")
-            st.markdown(
-                """
-                <style>
-                #liab-row [data-testid=\"stHorizontalBlock\"] { gap: 0.15rem !important; }
-                #liab-row [data-testid=\"column\"] { padding-left: 0.15rem !important; padding-right: 0.15rem !important; }
-                </style>
-                """,
-                unsafe_allow_html=True,
-            )
-            st.markdown('<div id="liab-row">', unsafe_allow_html=True)
-            r1, r2, r3, r4, r5 = st.columns(5)
-            with r1:
-                st.metric(" Stake (Liability)", f"{total_stake_liab:.2f}")
-            with r2:
-                st.metric("PnL Liability", f"{total_pnl_liab:.2f}")
-            with r3:
-                st.metric("ROI Liability", f"{roi_liab:.2%}")
-            with r4:
-                st.metric("Menor PnL (Liability)", f"{min_pnl_liab:.2f}")
-            with r5:
-                st.metric("Drawdown max (Liability)", f"{drawdown_liab:.2f}")
-            st.markdown('</div>', unsafe_allow_html=True)
-
-        plot = df_block.copy()
-        if not plot.empty and "race_time_iso" in plot.columns:
-            plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
-            plot = plot.dropna(subset=["ts"]).sort_values("ts")
-
-            if x_axis_mode == "Dia":
-                plot["date_only"] = plot["ts"].dt.date
-                daily = (
-                    plot.groupby("date_only", as_index=False)[["pnl_stake_fixed_10", "pnl_liability_fixed_10"]]
-                    .sum()
-                    .sort_values("date_only")
-                )
-                daily["cum_stake"] = (daily["pnl_stake_fixed_10"] * scale_factor).cumsum()
-                daily["cum_liab"] = (daily["pnl_liability_fixed_10"] * scale_factor).cumsum()
-                with st.expander("Evolucao Stake (PnL acumulado por dia)", expanded=False):
-                    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                    ch = (
-                        alt.Chart(daily)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("cum_stake:Q", title="PnL"),
-                        )
-                    )
-                    st.altair_chart(alt.layer(zero_line, ch).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                plot_intraday = plot.sort_values("ts").copy()
-                plot_intraday["date_only"] = plot_intraday["ts"].dt.date
-                plot_intraday["_pnl_stake_scaled"] = plot_intraday["pnl_stake_fixed_10"] * scale_factor
-                plot_intraday["intraday_cum_stake"] = plot_intraday.groupby("date_only")["_pnl_stake_scaled"].cumsum()
-                daily_min_stake = (
-                    plot_intraday.groupby("date_only")["intraday_cum_stake"]
-                    .min()
-                    .to_frame("min_intraday_stake")
-                    .reset_index()
-                )
-                daily_min_stake["min_intraday_stake"] = daily_min_stake["min_intraday_stake"].clip(upper=0.0)
-                daily_close_stake = (
-                    plot_intraday.groupby("date_only")["intraday_cum_stake"]
-                    .last()
-                    .to_frame("close_stake")
-                    .reset_index()
-                )
-                stake_dd = daily_min_stake.merge(daily_close_stake, on="date_only", how="left")
-                with st.expander("Drawdown Stake por dia (minimo intradiario)", expanded=False):
-                    zero_line_dd = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                    min_line = alt.Chart(stake_dd).mark_line().encode(
-                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                        y=alt.Y("min_intraday_stake:Q", title="Pior nivel intradiario do dia"),
-                    )
-                    close_line = alt.Chart(stake_dd).mark_line().encode(
-                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                        y=alt.Y("close_stake:Q"),
-                        color=alt.value("#06D6A0"),
-                    )
-                    st.altair_chart(alt.layer(zero_line_dd, min_line, close_line).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                if entry_kind == "lay":
-                    with st.expander("Evolucao Liability (PnL acumulado por dia)", expanded=False):
-                        zero_line2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                        ch2 = (
-                            alt.Chart(daily)
-                            .mark_line()
-                            .encode(
-                                x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                                y=alt.Y("cum_liab:Q", title="PnL"),
-                            )
-                        )
-                        st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                    plot_intraday["_pnl_liab_scaled"] = plot_intraday["pnl_liability_fixed_10"] * scale_factor
-                    plot_intraday["intraday_cum_liab"] = plot_intraday.groupby("date_only")["_pnl_liab_scaled"].cumsum()
-                    daily_min_liab = (
-                        plot_intraday.groupby("date_only")["intraday_cum_liab"]
-                        .min()
-                        .to_frame("min_intraday_liab")
-                        .reset_index()
-                    )
-                    daily_min_liab["min_intraday_liab"] = daily_min_liab["min_intraday_liab"].clip(upper=0.0)
-                    daily_close_liab = (
-                        plot_intraday.groupby("date_only")["intraday_cum_liab"]
-                        .last()
-                        .to_frame("close_liab")
-                        .reset_index()
-                    )
-                    liab_dd = daily_min_liab.merge(daily_close_liab, on="date_only", how="left")
-                    with st.expander("Drawdown Liability por dia (minimo intradiario)", expanded=False):
-                        zero_line_dd2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                        min_line_liab = alt.Chart(liab_dd).mark_line().encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("min_intraday_liab:Q", title="Pior nivel intradiario do dia"),
-                        )
-                        close_line_liab = alt.Chart(liab_dd).mark_line().encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("close_liab:Q"),
-                            color=alt.value("#FDE74C"),
-                        )
-                        st.altair_chart(alt.layer(zero_line_dd2, min_line_liab, close_line_liab).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-            else:
-                plot["bet_idx"] = range(1, len(plot) + 1)
-                plot["cum_stake"] = (plot["pnl_stake_fixed_10"] * scale_factor).cumsum()
-                if entry_kind == "lay":
-                    plot["cum_liab"] = (plot["pnl_liability_fixed_10"] * scale_factor).cumsum()
-                with st.expander("Evolucao Stake (PnL acumulado por bet)", expanded=False):
-                    zero_line = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                    ch = (
-                        alt.Chart(plot)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("bet_idx:Q", title="Bet #"),
-                            y=alt.Y("cum_stake:Q", title="PnL"),
-                        )
-                    )
-                    st.altair_chart(alt.layer(zero_line, ch).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                if entry_kind == "lay":
-                    with st.expander("Evolucao Liability (PnL acumulado por bet)", expanded=False):
-                        zero_line2 = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="red", strokeWidth=1).encode(y="y:Q")
-                        ch2 = (
-                            alt.Chart(plot)
-                            .mark_line()
-                            .encode(
-                                x=alt.X("bet_idx:Q", title="Bet #"),
-                                y=alt.Y("cum_liab:Q", title="PnL"),
-                            )
-                        )
-                        st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-        _render_weekday_perf(df_block, entry_kind)
-        _render_hour_bucket_perf(df_block, entry_kind)
-        _render_num_runners_perf(df_block, entry_kind)
-        _render_forecast_rank_perf(df_block, entry_kind)
-        _render_monthly_table(df_block, entry_kind, base_amount)
-
-        show_cols = [
-            "date",
-            "track_name",
-            "category_token",
-            "race_time_iso",
-            "num_runners",
-            "total_matched_volume",
-            "tf_top1",
-            "tf_top2",
-            "tf_top3",
-            "vol_top1",
-            "vol_top2",
-            "vol_top3",
-            "second_name_by_volume",
-            "third_name_by_volume",
-            "pct_diff_second_vs_third",
-        ]
-        if entry_kind == "lay":
-            show_cols += [
-                "lay_target_name",
-                "lay_target_bsp",
-                "stake_fixed_10",
-                "liability_from_stake_fixed_10",
-                "stake_for_liability_10",
-                "liability_fixed_10",
-                "win_lose",
-                "is_green",
-                "pnl_stake_fixed_10",
-                "pnl_liability_fixed_10",
-                "roi_row_stake_fixed_10",
-                "roi_row_liability_fixed_10",
-            ]
-        else:
-            show_cols += [
-                "back_target_name",
-                "back_target_bsp",
-                "stake_fixed_10",
-                "win_lose",
-                "is_green",
-                "pnl_stake_fixed_10",
-                "roi_row_stake_fixed_10",
-            ]
-        missing = [c for c in show_cols if c not in df_block.columns]
-        for c in missing:
-            df_block[c] = ""
-        table_label = f"Tabela {title_suffix}"
-        with st.expander(table_label, expanded=False):
-            st.dataframe(df_block[show_cols], use_container_width=True)
-
     # Campo base (único) pos-filtros
     _render_base_amount_input(default=1.0)
 
     filt = st.session_state.get("_filt", pd.DataFrame())
     if entry_type == "both":
-        render_block("Resultados BACK", filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "back")
-        render_block("Resultados LAY", filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "lay")
+        render_block(
+            "Resultados BACK",
+            filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "back",
+            x_axis_mode=x_axis_mode,
+        )
+        render_block(
+            "Resultados LAY",
+            filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "lay",
+            x_axis_mode=x_axis_mode,
+        )
     else:
-        render_block(f"Resultados {entry_type.upper()}", filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), entry_type)
-
-    # Gráficos menores e cruzados (portados do modelo)
-    def _render_small_charts(df_block: pd.DataFrame, entry_kind: str) -> None:
-        plot2 = df_block.copy()
-        if plot2.empty or "race_time_iso" not in plot2.columns:
-            return
-        plot2["ts"] = pd.to_datetime(plot2["race_time_iso"], errors="coerce")
-        plot2 = plot2.dropna(subset=["ts"]).sort_values("ts")
-        plot2["date_only"] = plot2["ts"].dt.date
-        local_scale = float(st.session_state.get("base_amount", 1.0))
-
-        # Por pista
-        if x_axis_mode == "Dia":
-            td = plot2.groupby(["track_name", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
-            if not td.empty:
-                td["cum"] = td.groupby("track_name")["pnl_stake_fixed_10"].cumsum() * local_scale
-                track_counts = plot2.groupby("track_name", as_index=False).size().rename(columns={"size": "count"})
-                td = td.merge(track_counts, on="track_name", how="left")
-                td["count"] = td["count"].fillna(0).astype(int)
-                td["track_title"] = td["track_name"].astype(str) + " (" + td["count"].astype(str) + ")"
-                st.subheader(f"Evolucao por pista (PnL acumulado) - {entry_kind.upper()}")
-                base_tracks = (
-                    alt.Chart(td)
-                    .mark_line()
-                    .encode(
-                        x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                        y=alt.Y("cum:Q", title="PnL"),
-                    )
-                    .properties(width=small_width, height=small_height)
-                )
-                zero_line_t = alt.Chart(td).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                chart_tracks = alt.layer(zero_line_t, base_tracks).facet(facet="track_title:N", columns=4)
-                st.altair_chart(chart_tracks.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-        else:
-            plot2["bet_idx"] = plot2.groupby("track_name").cumcount() + 1
-            plot2["cum"] = plot2.groupby("track_name")["pnl_stake_fixed_10"].cumsum() * local_scale
-            td = plot2[["track_name", "bet_idx", "cum"]].copy()
-            if not td.empty:
-                track_counts = plot2.groupby("track_name", as_index=False).size().rename(columns={"size": "count"})
-                td = td.merge(track_counts, on="track_name", how="left")
-                td["count"] = td["count"].fillna(0).astype(int)
-                td["track_title"] = td["track_name"].astype(str) + " (" + td["count"].astype(str) + ")"
-                st.subheader(f"Evolucao por pista (PnL acumulado) - {entry_kind.upper()}")
-                base_tracks = (
-                    alt.Chart(td)
-                    .mark_line()
-                    .encode(
-                        x=alt.X("bet_idx:Q", title="Bet #"),
-                        y=alt.Y("cum:Q", title="PnL"),
-                    )
-                    .properties(width=small_width, height=small_height)
-                )
-                zero_line_t = alt.Chart(td).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                chart_tracks = alt.layer(zero_line_t, base_tracks).facet(facet="track_title:N", columns=4)
-                st.altair_chart(chart_tracks.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-        # Por categoria
-        if "category" in plot2.columns:
-            cd = plot2[plot2["category"].astype(str).str.len() > 0].copy()
-            if not cd.empty:
-                cat_counts = cd.groupby("category", as_index=False).size().rename(columns={"size": "count"})
-                if x_axis_mode == "Dia":
-                    cd = cd.groupby(["category", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
-                    cd = cd.merge(cat_counts, on="category", how="left")
-                    cd["count"] = cd["count"].fillna(0).astype(int)
-                    cd["cum"] = cd.groupby("category")["pnl_stake_fixed_10"].cumsum() * local_scale
-                    cd["category_title"] = cd["category"].astype(str) + " (" + cd["count"].astype(str) + ")"
-                    st.subheader(f"Evolucao por categoria (PnL acumulado) - {entry_kind.upper()}")
-                    base_cats = (
-                        alt.Chart(cd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_c = alt.Chart(cd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    chart_cats = alt.layer(zero_line_c, base_cats).facet(facet="category_title:N", columns=4)
-                    st.altair_chart(chart_cats.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                else:
-                    cd["bet_idx"] = cd.groupby("category").cumcount() + 1
-                    cd["cum"] = cd.groupby("category")["pnl_stake_fixed_10"].cumsum() * local_scale
-                    cd = cd.merge(cat_counts, on="category", how="left")
-                    cd["count"] = cd["count"].fillna(0).astype(int)
-                    cd["category_title"] = cd["category"].astype(str) + " (" + cd["count"].astype(str) + ")"
-                    st.subheader(f"Evolucao por categoria (PnL acumulado) - {entry_kind.upper()}")
-                    base_cats = (
-                        alt.Chart(cd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("bet_idx:Q", title="Bet #"),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_c = alt.Chart(cd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    chart_cats = alt.layer(zero_line_c, base_cats).facet(facet="category_title:N", columns=4)
-                    st.altair_chart(chart_cats.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-        # Por subcategoria
-        if "category_token" in plot2.columns:
-            sd = plot2[plot2["category_token"].astype(str).str.len() > 0].copy()
-            if not sd.empty:
-                sub_counts = sd.groupby("category_token", as_index=False).size().rename(columns={"size": "count"})
-
-                def _subkey(x: str) -> tuple[str, int]:
-                    m = re.match(r"^([A-Z]+)(\d+)$", str(x))
-                    if m:
-                        return (m.group(1), int(m.group(2)))
-                    m2 = re.match(r"^([A-Z]+)", str(x))
-                    return ((m2.group(1) if m2 else str(x)), 0)
-
-                ordered_tokens = sorted(sub_counts["category_token"].astype(str).unique().tolist(), key=_subkey)
-                if x_axis_mode == "Dia":
-                    sd = sd.groupby(["category_token", "date_only"], as_index=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
-                    sd = sd.merge(sub_counts, on="category_token", how="left")
-                    sd["count"] = sd["count"].fillna(0).astype(int)
-                    sd["cum"] = sd.groupby("category_token")["pnl_stake_fixed_10"].cumsum() * local_scale
-                    sd["subcat_title"] = sd["category_token"].astype(str) + " (" + sd["count"].astype(str) + ")"
-                    sd["category_token"] = pd.Categorical(sd["category_token"], categories=ordered_tokens, ordered=True)
-                    st.subheader(f"Evolucao por subcategoria (PnL acumulado) - {entry_kind.upper()}")
-                    base_sub = (
-                        alt.Chart(sd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_s = alt.Chart(sd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    count_text_s = (
-                        alt.Chart(sd)
-                        .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
-                        .encode(text=alt.Text("count:Q", format=".0f"))
-                    )
-                    chart_sub = alt.layer(zero_line_s, base_sub, count_text_s).facet(
-                        facet=alt.Facet("category_token:N", sort=ordered_tokens, header=alt.Header(title="subcat_title")),
-                        columns=4,
-                    )
-                    st.altair_chart(chart_sub.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                else:
-                    sd["bet_idx"] = sd.groupby("category_token").cumcount() + 1
-                    sd["cum"] = sd.groupby("category_token")["pnl_stake_fixed_10"].cumsum() * local_scale
-                    sd = sd.merge(sub_counts, on="category_token", how="left")
-                    sd["count"] = sd["count"].fillna(0).astype(int)
-                    sd["subcat_title"] = sd["category_token"].astype(str) + " (" + sd["count"].astype(str) + ")"
-                    sd["category_token"] = pd.Categorical(sd["category_token"], categories=ordered_tokens, ordered=True)
-                    st.subheader(f"Evolucao por subcategoria (PnL acumulado) - {entry_kind.upper()}")
-                    base_sub = (
-                        alt.Chart(sd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("bet_idx:Q", title="Bet #"),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_s = alt.Chart(sd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    count_text_s = (
-                        alt.Chart(sd)
-                        .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
-                        .encode(text=alt.Text("count:Q", format=".0f"))
-                    )
-                    chart_sub = alt.layer(zero_line_s, base_sub, count_text_s).facet(
-                        facet=alt.Facet("category_token:N", sort=ordered_tokens, header=alt.Header(title="subcat_title")),
-                        columns=4,
-                    )
-                    st.altair_chart(chart_sub.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-        # Por numero de corredores (faixas)
-        if "num_runners_bucket" in plot2.columns:
-            nd = plot2.dropna(subset=["num_runners_bucket"]).copy()
-            if not nd.empty:
-                nd["nr_bucket"] = pd.Categorical(nd["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
-                nr_counts = nd.groupby("nr_bucket", as_index=False, observed=False).size().rename(columns={"size": "count"})
-                if x_axis_mode == "Dia":
-                    nd = (
-                        nd.groupby(["nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]]
-                        .sum()
-                        .sort_values("date_only")
-                    )
-                    nd = nd.merge(nr_counts, on="nr_bucket", how="left")
-                    nd["count"] = nd["count"].fillna(0).astype(int)
-                    nd["cum"] = nd.groupby("nr_bucket", observed=False)["pnl_stake_fixed_10"].cumsum() * local_scale
-                    nd["nr_title"] = nd["nr_bucket"].astype(str) + " (" + nd["count"].astype(str) + ")"
-                    st.subheader(f"Evolucao por numero de corredores (PnL acumulado) - {entry_kind.upper()}")
-                    base_nr = (
-                        alt.Chart(nd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_n = alt.Chart(nd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    chart_nr = alt.layer(zero_line_n, base_nr).facet(
-                        facet=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
-                        columns=4,
-                    )
-                    st.altair_chart(chart_nr.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-                else:
-                    nd["bet_idx"] = nd.groupby("nr_bucket", observed=False).cumcount() + 1
-                    nd["cum"] = nd.groupby("nr_bucket", observed=False)["pnl_stake_fixed_10"].cumsum() * local_scale
-                    nd = nd.merge(nr_counts, on="nr_bucket", how="left")
-                    nd["count"] = nd["count"].fillna(0).astype(int)
-                    nd["nr_title"] = nd["nr_bucket"].astype(str) + " (" + nd["count"].astype(str) + ")"
-                    st.subheader(f"Evolucao por numero de corredores (PnL acumulado) - {entry_kind.upper()}")
-                    base_nr = (
-                        alt.Chart(nd)
-                        .mark_line()
-                        .encode(
-                            x=alt.X("bet_idx:Q", title="Bet #"),
-                            y=alt.Y("cum:Q", title="PnL"),
-                        )
-                        .properties(width=small_width, height=small_height)
-                    )
-                    zero_line_n = alt.Chart(nd).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-                    chart_nr = alt.layer(zero_line_n, base_nr).facet(
-                        facet=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
-                        columns=4,
-                    )
-                    st.altair_chart(chart_nr.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-    def _render_cross_nr_category(df_block: pd.DataFrame, entry_kind: str) -> None:
-        plot = df_block.copy()
-        if plot.empty or "num_runners_bucket" not in plot.columns or "category" not in plot.columns or "race_time_iso" not in plot.columns:
-            return
-        plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
-        plot = plot.dropna(subset=["ts"]).sort_values("ts")
-        plot["date_only"] = plot["ts"].dt.date
-        local_scale = float(st.session_state.get("base_amount", 1.0))
-        plot["nr_bucket"] = pd.Categorical(plot["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
-        counts = plot.groupby(["category", "nr_bucket"], as_index=False, observed=False).size().rename(columns={"size": "count"})
-        if x_axis_mode == "Dia":
-            agg = plot.groupby(["category", "nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
-            agg = agg.merge(counts, on=["category", "nr_bucket"], how="left")
-            agg["count"] = agg["count"].fillna(0).astype(int)
-            agg["cum"] = agg.groupby(["category", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
-            agg["facet_col"] = agg["category"].astype(str) + " (" + agg["count"].astype(str) + ")"
-            base = (
-                alt.Chart(agg)
-                .mark_line()
-                .encode(
-                    x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                    y=alt.Y("cum:Q", title="PnL"),
-                )
-                .properties(width=small_width, height=small_height)
-            )
-        else:
-            plot["bet_idx"] = plot.groupby(["category", "nr_bucket"], observed=False).cumcount() + 1
-            plot["cum"] = plot.groupby(["category", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
-            agg = plot[["category", "nr_bucket", "bet_idx", "cum"]].copy()
-            agg = agg.merge(counts, on=["category", "nr_bucket"], how="left")
-            agg["count"] = agg["count"].fillna(0).astype(int)
-            agg["facet_col"] = agg["category"].astype(str) + " (" + agg["count"].astype(str) + ")"
-            base = (
-                alt.Chart(agg)
-                .mark_line()
-                .encode(
-                    x=alt.X("bet_idx:Q", title="Bet #"),
-                    y=alt.Y("cum:Q", title="PnL"),
-                )
-                .properties(width=small_width, height=small_height)
-            )
-        zero = alt.Chart(agg).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-        count_text = (
-            alt.Chart(agg)
-            .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
-            .encode(text=alt.Text("count:Q", format=".0f"))
+        render_block(
+            f"Resultados {entry_type.upper()}",
+            filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            entry_type,
+            x_axis_mode=x_axis_mode,
         )
-        st.subheader(f"Evolucao por categoria  numero de corredores - {entry_kind.upper()}")
-        ch = alt.layer(zero, base, count_text).facet(
-            row=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
-            column=alt.Facet("facet_col:N", header=alt.Header(title="")),
-        )
-        st.altair_chart(ch.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
-
-    def _render_cross_nr_track(df_block: pd.DataFrame, entry_kind: str) -> None:
-        plot = df_block.copy()
-        if plot.empty or "num_runners_bucket" not in plot.columns or "race_time_iso" not in plot.columns:
-            return
-        plot["ts"] = pd.to_datetime(plot["race_time_iso"], errors="coerce")
-        plot = plot.dropna(subset=["ts"]).sort_values("ts")
-        plot["date_only"] = plot["ts"].dt.date
-        local_scale = float(st.session_state.get("base_amount", 1.0))
-        top_k = 12
-        track_sizes = plot.groupby("track_name", as_index=False).size().rename(columns={"size": "count"}).sort_values("count", ascending=False)
-        top_tracks = set(track_sizes.head(top_k)["track_name"].tolist())
-        plot = plot[plot["track_name"].isin(top_tracks)]
-        plot["nr_bucket"] = pd.Categorical(plot["num_runners_bucket"], categories=NR_BUCKET_LABELS, ordered=True)
-        counts = plot.groupby(["track_name", "nr_bucket"], as_index=False, observed=False).size().rename(columns={"size": "count"})
-        plot = plot.merge(track_sizes[["track_name", "count"]].rename(columns={"count": "track_total"}), on="track_name", how="left")
-        if x_axis_mode == "Dia":
-            agg = plot.groupby(["track_name", "nr_bucket", "date_only"], as_index=False, observed=False)[["pnl_stake_fixed_10"]].sum().sort_values("date_only")
-            agg = agg.merge(counts, on=["track_name", "nr_bucket"], how="left")
-            agg["count"] = agg["count"].fillna(0).astype(int)
-            agg["cum"] = agg.groupby(["track_name", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
-            agg["facet_col"] = agg["track_name"].astype(str) + " (" + agg["count"].astype(str) + ")"
-            base = (
-                alt.Chart(agg)
-                .mark_line()
-                .encode(
-                    x=alt.X("date_only:T", title="", axis=alt.Axis(format="%Y-%m-%d")),
-                    y=alt.Y("cum:Q", title="PnL"),
-                )
-                .properties(width=small_width, height=small_height)
-            )
-        else:
-            plot["bet_idx"] = plot.groupby(["track_name", "nr_bucket"], observed=False).cumcount() + 1
-            plot["cum"] = plot.groupby(["track_name", "nr_bucket"], observed=False)['pnl_stake_fixed_10'].cumsum() * local_scale
-            agg = plot[["track_name", "nr_bucket", "bet_idx", "cum"]].copy()
-            agg = agg.merge(counts, on=["track_name", "nr_bucket"], how="left")
-            agg["count"] = agg["count"].fillna(0).astype(int)
-            agg["facet_col"] = agg["track_name"].astype(str) + " (" + agg["count"].astype(str) + ")"
-            base = (
-                alt.Chart(agg)
-                .mark_line()
-                .encode(
-                    x=alt.X("bet_idx:Q", title="Bet #"),
-                    y=alt.Y("cum:Q", title="PnL"),
-                )
-                .properties(width=small_width, height=small_height)
-            )
-        zero = alt.Chart(agg).mark_rule(color="red", strokeWidth=1).encode(y=alt.datum(0))
-        count_text = (
-            alt.Chart(agg)
-            .mark_text(align="left", baseline="top", dx=4, dy=4, color="#AAAAAA", fontSize=10)
-            .encode(text=alt.Text("count:Q", format=".0f"))
-        )
-        st.subheader(f"Evolucao por pista  numero de corredores - {entry_kind.upper()}")
-        ch = alt.layer(zero, base, count_text).facet(
-            row=alt.Facet("nr_bucket:N", sort=NR_BUCKET_LABELS, header=alt.Header(title="")),
-            column=alt.Facet("facet_col:N", header=alt.Header(title="")),
-        )
-        st.altair_chart(ch.configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
 
     if entry_type == "both":
-        _render_small_charts(filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "back")
-        _render_cross_nr_category(filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "back")
-        _render_cross_nr_track(filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "back")
-        _render_small_charts(filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "lay")
-        _render_cross_nr_category(filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "lay")
-        _render_cross_nr_track(filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), "lay")
+        _render_small_charts(
+            filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "back",
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_category(
+            filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "back",
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_track(
+            filt[filt["entry_type"] == "back"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "back",
+            x_axis_mode=x_axis_mode,
+        )
+        _render_small_charts(
+            filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "lay",
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_category(
+            filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "lay",
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_track(
+            filt[filt["entry_type"] == "lay"] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            "lay",
+            x_axis_mode=x_axis_mode,
+        )
     else:
-        _render_small_charts(filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), entry_type)
-        _render_cross_nr_category(filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), entry_type)
-        _render_cross_nr_track(filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(), entry_type)
+        _render_small_charts(
+            filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            entry_type,
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_category(
+            filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            entry_type,
+            x_axis_mode=x_axis_mode,
+        )
+        _render_cross_nr_track(
+            filt[filt["entry_type"] == entry_type] if not filt.empty and "entry_type" in filt.columns else pd.DataFrame(),
+            entry_type,
+            x_axis_mode=x_axis_mode,
+        )
 
 
 if __name__ == "__main__":
