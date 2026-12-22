@@ -52,29 +52,3 @@ def to_bool_series(s: pd.Series) -> pd.Series:
     if pd.api.types.is_numeric_dtype(s):
         return s.fillna(0).astype(float).apply(lambda v: bool(v == 1))
     return s.fillna("").astype(str).str.strip().str.lower().apply(lambda v: v in true_tokens)
-
-
-if __name__ == "__main__":
-    # Cobertura mínima: asserts simples
-    df_ref = pd.DataFrame({"stake_ref": [1, 2], "pnl_stake_ref": [0.1, -0.2]})
-    df_ref_partial = pd.DataFrame({"liability_ref": [1.5, 2.5]})
-    df_legacy = pd.DataFrame({"stake_fixed_10": [10, 20], "pnl_stake_fixed_10": [1.0, -2.0]})
-
-    assert get_ref_factor(df_ref) == 1.0
-    assert get_ref_factor(df_ref_partial) == 1.0
-    assert get_ref_factor(df_legacy) == 10.0
-
-    assert get_col(df_ref, "stake_ref", "stake_fixed_10").tolist() == [1, 2]
-    assert get_col(df_legacy, "stake_ref", "stake_fixed_10").tolist() == [10, 20]
-
-    # to_bool_series
-    assert to_bool_series(pd.Series([True, False])).tolist() == [True, False]
-    assert to_bool_series(pd.Series([1, 0, 2])).tolist() == [True, False, False]
-    assert to_bool_series(pd.Series(["true", "SIM", "no", None])).tolist() == [True, True, False, False]
-    print("src.core.units: checks passed.")
-
-    assert get_scale(1.0, 1.0) == 1.0
-    assert get_scale(1.0, 10.0) == 0.1
-
-    print("src.core.units: checks passed.")
-

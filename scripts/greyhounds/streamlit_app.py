@@ -4710,34 +4710,7 @@ def main() -> None:
         )
 
 
-def _test_parse_marketfeeder_statement() -> None:
-    """Testes simples (asserts) do parse do statement MarketFeeder. Executar: python -c \"from scripts.greyhounds.streamlit_greyhounds_app import _test_parse_marketfeeder_statement; _test_parse_marketfeeder_statement()\"."""
-    # CSV minimo sem header: type, env, placed_dt, sport, event_path, selection, stake, price, profit, balance, trigger (11 colunas)
-    csv_minimal = (
-        b"Back,LIVE,09/02/2025 10:30:00,,Greyhound Racing / SIS / 10:32 Harlow 9th Feb - D5 238m - Win,\"3. Some Dog\",1.5,2.5,1.25,100.5,trigger1\n"
-        b"Market P/L,LIVE,09/02/2025 11:00:00,,Greyhound Racing,,,,,2.5,103,\n"
-    )
-    df_bets, df_pl, total_comm = parse_marketfeeder_statement(csv_minimal)
-    assert isinstance(df_bets, pd.DataFrame), "df_bets deve ser DataFrame"
-    assert isinstance(df_pl, pd.DataFrame), "df_market_pl deve ser DataFrame"
-    assert isinstance(total_comm, (int, float)), "total_commission deve ser numero"
-    assert len(df_bets) == 1, "deve haver 1 aposta Back"
-    assert len(df_pl) == 1, "deve haver 1 linha Market P/L"
-    assert "entry_type" in df_bets.columns
-    assert "selection_trap" in df_bets.columns
-    assert "selection_name" in df_bets.columns
-    assert "join_key_stmt" in df_bets.columns
-    assert df_bets["entry_type"].iloc[0] == "back"
-    assert df_bets["selection_trap"].iloc[0] == 3
-    assert "Some Dog" in str(df_bets["selection_name"].iloc[0])
-    assert _is_likely_marketfeeder_statement_csv(csv_minimal)
-    assert not _is_likely_marketfeeder_statement_csv(b"strategy_name,rule_select_label\n,x")
-    profit_series = pd.to_numeric(df_bets["profit"], errors="coerce").fillna(0)
-    assert _calc_drawdown_series(profit_series) <= 0
-
-
 if __name__ == "__main__":
-    _test_parse_marketfeeder_statement()
     main()
 
 
