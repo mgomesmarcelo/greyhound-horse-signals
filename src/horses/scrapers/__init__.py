@@ -1,3 +1,3 @@
-﻿from . import sportinglife
+from . import sportinglife
 
 __all__ = ["sportinglife"]
