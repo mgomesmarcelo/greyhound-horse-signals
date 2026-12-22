@@ -1,0 +1,4 @@
+# Dependências de desenvolvimento: as do projeto + ferramentas de teste e lint (usadas pelo CI).
+-r requirements.txt
+pytest>=8.0
+ruff==0.2.1
