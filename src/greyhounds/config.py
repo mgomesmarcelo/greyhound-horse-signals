@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from src.core.config import DATA_DIR, ensure_data_dir
+from src.core.config import ensure_data_dir
 
 ENTRY_TYPE_LABELS: dict[str, str] = {
     "back": "back",

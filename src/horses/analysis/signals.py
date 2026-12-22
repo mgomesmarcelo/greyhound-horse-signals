@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Tuple, Any
+from typing import Dict, List, Tuple, Any
 
 import ast
 import pandas as pd

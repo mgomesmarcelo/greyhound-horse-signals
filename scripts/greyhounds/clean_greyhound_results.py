@@ -15,7 +15,6 @@ if __package__ in (None, ""):
         sys.path.append(str(project_root))
 
 from src.greyhounds.config import settings
-from src.greyhounds.utils.text import normalize_track_name
 
 TARGET_COLUMNS = [
     "event_id",

@@ -1195,7 +1195,7 @@ def _compute_summary_metrics(df_block: pd.DataFrame, entry_kind: str, base_amoun
     scale_factor = base_amount
     metrics["tracks"] = int(df_block["track_name"].nunique())
     metrics["signals"] = int(len(df_block))
-    metrics["greens"] = int((df_block["is_green"] == True).sum())
+    metrics["greens"] = int(df_block["is_green"].eq(True).sum())
     metrics["reds"] = int(metrics["signals"] - metrics["greens"])
 
     if entry_kind == "lay":
@@ -1235,8 +1235,6 @@ def _format_month_label(ts: pd.Timestamp) -> str:
     """Retorna rótulo no formato Jan/2024 (abreviação em inglês)."""
     if pd.isna(ts):
         return ""
-    import calendar
-
     month_abbr = calendar.month_abbr[ts.month] if ts.month in range(1, 13) else ""
     return f"{month_abbr}/{ts.year}"
 
@@ -2675,7 +2673,6 @@ def main() -> None:
         )
 
     with col_src:
-        source_options = ["top3", "forecast"]
         source_label_options = ["Top 3", "Forecast"]
         if rule == "forecast_odds":
             source = "forecast"
@@ -2927,13 +2924,13 @@ def main() -> None:
     col_bot1, col_bot2 = st.columns(2)
     with col_bot1:
         if st.button("Salvar Estratégia Atual para o Robô", disabled=is_consolidated, use_container_width=True):
-            import os
             from pathlib import Path
             bot_dir = Path("config/bot_strategies/horses")
             bot_dir.mkdir(parents=True, exist_ok=True)
             strat_name = snapshot.get("strategy_name", "Estrategia")
             safe_name = "".join(c for c in strat_name if c.isalnum() or c in (' ', '_')).replace(' ', '_')
-            if not safe_name: safe_name = "Estrategia"
+            if not safe_name:
+                safe_name = "Estrategia"
             filename = f"{safe_name}.csv"
             out_path = bot_dir / filename
             with open(out_path, "wb") as f:
@@ -2942,10 +2939,8 @@ def main() -> None:
     with col_bot2:
         if st.button("Forçar Geração de Sinais de Hoje Agora", use_container_width=True):
             import subprocess
-            from datetime import date
-            today_str = date.today().isoformat()
             subprocess.run([sys.executable, "scripts/generate_daily_entries.py", "--sport", "horses"])
-            st.success(f"Sinais gerados na pasta data/daily_tips/horses/")
+            st.success("Sinais gerados na pasta data/daily_tips/horses/")
     st.divider()
 
     pending_after_upload = st.session_state.get("pending_strategy_import")
@@ -3284,7 +3279,7 @@ def main() -> None:
         )
         with st.container():
             st.markdown('<div id="tracks-ms-container">', unsafe_allow_html=True)
-            sel_tracks = st.multiselect("Pistas", tracks, default=sanitized_tracks, key="tracks_ms")
+            st.multiselect("Pistas", tracks, default=sanitized_tracks, key="tracks_ms")
             st.markdown('</div>', unsafe_allow_html=True)
 
     with col_f3:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import time
-from typing import Dict, List, Optional
+from typing import Dict
 from bs4 import BeautifulSoup
 from loguru import logger
 from selenium.webdriver.common.by import By

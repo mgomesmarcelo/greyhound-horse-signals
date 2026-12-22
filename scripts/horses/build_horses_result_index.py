@@ -112,7 +112,6 @@ def main() -> int:
         return 0
 
     base_columns = ["menu_hint", "event_dt", "event_name"]
-    optional_columns = ["num_runners", "runner"]
 
     t0 = time.perf_counter()
     chunks = []

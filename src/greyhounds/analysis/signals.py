@@ -211,8 +211,6 @@ def _cache_dir() -> Path:
     return d
 
 
-from typing import Any
-
 def load_betfair_win(region_filter: str | None = None) -> Dict[Tuple[str, str], Dict[str, RunnerBF]]:
     all_files = _iter_result_paths("dwbfgreyhoundwin*")
     index: Dict[Tuple[str, str], Dict[str, RunnerBF]] = {}

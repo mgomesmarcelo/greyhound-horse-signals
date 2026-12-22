@@ -1,10 +1,9 @@
 import argparse
 import json
-import re
 import sys
 from datetime import date, datetime
 from pathlib import Path
-from typing import List, Dict, Any
+from typing import Any
 
 import pandas as pd
 from loguru import logger
@@ -14,7 +13,6 @@ if __package__ in (None, ""):
     if str(project_root) not in sys.path:
         sys.path.append(str(project_root))
 
-from src.core.config import ensure_data_dir
 from src.greyhounds.config import settings as gh_settings
 from src.horses.config import settings as ho_settings
 from src.core.strategy_csv import parse_strategies_csv
@@ -301,8 +299,6 @@ def process_strategies_for_sport(sport: str, today_str: str):
 
         # Construir o CSV
         # StartTime,MarketId,MarketType,EventName,SelectionName,BetType,MinPrice,MaxPrice,Provider
-        # Para alterar o valor da stake, mude apenas o numero abaixo:
-        STAKE_VALUE = 1
         tips_for_strat = []
         for _, row in df_filtered.iterrows():
             dog_name = row.get("forecast_name_raw", row.get("name_raw", row.get("selection_name", "")))
@@ -311,12 +307,6 @@ def process_strategies_for_sport(sport: str, today_str: str):
             if not dog_name:
                 continue
                 
-            trap = row.get("trap_number", "")
-            if pd.notna(trap) and trap != "":
-                selection_name = f"{int(trap)}. {dog_name}"
-            else:
-                selection_name = dog_name
-
             bet_type = "Back" if entry_type == "back" else ("Lay" if entry_type == "lay" else "Back") # Fallback
             
             min_p = ""

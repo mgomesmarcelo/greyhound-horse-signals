@@ -322,7 +322,7 @@ def _compute_summary_metrics(df_block: pd.DataFrame, entry_kind: str, base_amoun
     scale_factor = get_scale(base_amount, ref_factor)
     metrics["tracks"] = int(df_block["track_name"].nunique())
     metrics["signals"] = int(len(df_block))
-    metrics["greens"] = int((df_block["is_green"] == True).sum())
+    metrics["greens"] = int(df_block["is_green"].eq(True).sum())
     metrics["reds"] = int(metrics["signals"] - metrics["greens"])
     metrics["accuracy"] = (metrics["greens"] / metrics["signals"]) if metrics["signals"] > 0 else 0.0
 
@@ -3186,13 +3186,13 @@ def main() -> None:
     st.subheader("🤖 Automação do Robô (Entradas de Hoje)")
     st.write("Salve a estratégia que você acabou de configurar acima na pasta do robô. Toda madrugada, o robô irá gerar os sinais de HOJE automaticamente com base nessas estratégias salvas.")
     if st.button("Salvar Estratégia Atual para o Robô", disabled=is_consolidated):
-            import os
             from pathlib import Path
             bot_dir = Path("config/bot_strategies/greyhounds")
             bot_dir.mkdir(parents=True, exist_ok=True)
             strat_name = snapshot.get("strategy_name", "Estrategia")
             safe_name = "".join(c for c in strat_name if c.isalnum() or c in (' ', '_')).replace(' ', '_')
-            if not safe_name: safe_name = "Estrategia"
+            if not safe_name:
+                safe_name = "Estrategia"
             filename = f"{safe_name}.csv"
             out_path = bot_dir / filename
             with open(out_path, "wb") as f:
