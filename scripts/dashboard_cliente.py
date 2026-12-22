@@ -14,12 +14,14 @@ O que NAO mostra:
 from __future__ import annotations
 
 import datetime
+import os
 import sys
 from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
+from dotenv import load_dotenv
 
 st.set_page_config(
     page_title="Sinais — Minha Performance",
@@ -261,8 +263,6 @@ st.divider()
 # --- Secao 4: URL do feed ---
 st.subheader("Feed de Sinais — BF Bot Manager")
 
-import os
-from dotenv import load_dotenv
 load_dotenv(PROJECT_ROOT / ".env")
 _token = os.getenv("API_FEED_TOKEN", "TOKEN_NAO_CONFIGURADO")
 

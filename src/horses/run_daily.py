@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from datetime import date
 from typing import Callable, Iterable, Tuple
 
 from loguru import logger
@@ -8,6 +9,7 @@ from loguru import logger
 from src.horses.config import settings
 from src.horses.scrape_betfair_races import main as scrape_betfair_races
 from src.horses.scrape_timeform_update import main as scrape_timeform_update
+from scripts.generate_daily_entries import process_strategies_for_sport
 
 Step = Tuple[str, Callable[[], None]]
 
@@ -28,9 +30,6 @@ def _run_steps(steps: Iterable[Step]) -> None:
         else:
             logger.info("Passo '{}' concluido com sucesso.", label)
 
-
-from scripts.generate_daily_entries import process_strategies_for_sport
-from datetime import date
 
 def generate_daily_entries_horses():
     process_strategies_for_sport("horses", date.today().isoformat())
