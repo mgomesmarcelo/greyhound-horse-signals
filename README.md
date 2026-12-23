@@ -154,3 +154,12 @@ These files are not in git:
 
 The project is closed. The bot is off and the VPS was cancelled. The repository stays as a
 portfolio and a record of the method.
+
+## License
+
+[MIT](LICENSE). You can use, copy and change the code, as long as you keep the copyright notice.
+It comes "as is", without any warranty.
+
+The libraries keep their own licenses. The dashboard login uses
+[streamlit-authenticator](https://github.com/mkhorasani/Streamlit-Authenticator), by Mohammad
+Khorasani, which has its own license.

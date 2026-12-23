@@ -152,3 +152,12 @@ Estes arquivos ficam fora do git:
 
 Projeto encerrado. O robô está desligado e a VPS foi cancelada. O repositório fica como
 portfólio e registro do método.
+
+## Licença
+
+[MIT](LICENSE). O código pode ser usado, copiado e modificado, desde que o aviso de copyright seja
+mantido. Ele é entregue "como está", sem nenhuma garantia.
+
+As bibliotecas usadas mantêm as próprias licenças. O login dos dashboards usa o
+[streamlit-authenticator](https://github.com/mkhorasani/Streamlit-Authenticator), de Mohammad
+Khorasani, que tem licença própria.
