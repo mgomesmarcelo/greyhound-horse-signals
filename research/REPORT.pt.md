@@ -32,7 +32,7 @@ está desligado. Este relatório documenta a análise que levou a essa decisão.
 
 ## Contexto
 
-O projeto (veja o [README](../README.md)) tem quatro partes:
+O projeto (veja o [README](../README.pt.md)) tem quatro partes:
 
 1. coleta diária dos cards e do forecast da Timeform e dos resultados, BSPs e volumes da Betfair;
 2. geração de sinais: uma linha por galgo e corrida, com o BSP, o resultado, o forecast e o P&L
