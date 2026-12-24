@@ -57,6 +57,25 @@ flowchart LR
 The horse racing part uses the same structure, but it was not part of the study, which is only
 about greyhounds.
 
+## My role in the project
+
+A personal project, built over more than a year with AI assistants (Cursor and Claude Code). I
+worked as the product owner: I defined what the system should do, checked every delivery and made
+the decisions. The AI wrote the code.
+
+- **Product:** I designed the full flow, from the daily data collection to the betting bot: which
+  sources to use, which filters and strategies to test, what each dashboard shows and how the tips
+  reach the bot.
+- **Market knowledge:** I brought the logic of Betfair betting into the system: back and lay, BSP,
+  commission and liability.
+- **Validation:** I tested each version in the dashboards, checking the numbers against what I
+  expected. When something did not match, I described the problem until the fix worked.
+- **Data-driven decisions:** I asked for a rigorous test of the strategies on out-of-sample data,
+  accepted the negative result and published the project as a case study.
+
+Before publication, the project got automated tests (pytest), linting (ruff) and CI on GitHub
+Actions.
+
 ## What I learned
 
 - **Separate the validation data before mining.** With thousands of filter combinations, many look
@@ -74,6 +93,7 @@ about greyhounds.
 |---|---|
 | [`src/core/`](src/core) | Shared code: login, dates, text, units, strategy filters and CSV, Selenium driver |
 | [`src/greyhounds/`](src/greyhounds), [`src/horses/`](src/horses) | Scrapers, signal generation and settings for each sport |
+| [`src/greyhounds/dashboard/`](src/greyhounds/dashboard), [`src/horses/dashboard/`](src/horses/dashboard) | Dashboard code, split into modules: data loading, filters, metrics, charts and one module for each area of the screen |
 | [`scripts/`](scripts) | Entry points: daily pipeline, historical signals, dashboards, tips generator, API |
 | [`scripts/vps_setup/`](scripts/vps_setup) | `.bat` files used on the Windows VPS |
 | [`research/`](research) | Statistical analysis scripts and the report |
