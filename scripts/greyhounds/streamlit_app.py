@@ -27,8 +27,8 @@ from scripts.greyhounds.stop_loss import apply_daily_stop_loss
 from src.core.strategy_csv import parse_strategies_csv, _is_likely_marketfeeder_statement_csv
 from src.core.strategy_filters import compute_hour_bucket_series as _compute_hour_bucket_series
 
-# Fator de referência global (definido em tempo de execução com base no dataset carregado).
-_REF_FACTOR: float = 10.0
+# Fator de referência usado quando não há dados carregados.
+DEFAULT_REF_FACTOR: float = 10.0
 
 # Formato ISO para race_time_iso (ex: 2025-09-06T17:25 ou 2025-09-06T17:25:00).
 _RACE_TIME_ISO_FORMAT = "%Y-%m-%dT%H:%M"
@@ -300,7 +300,7 @@ def _calc_drawdown(series: pd.Series) -> float:
     return float(drawdown.min()) if not drawdown.empty else 0.0
 
 
-def _compute_summary_metrics(df_block: pd.DataFrame, entry_kind: str, base_amount: float) -> dict[str, float]:
+def _compute_summary_metrics(df_block: pd.DataFrame, entry_kind: str, base_amount: float, *, ref_factor: float) -> dict[str, float]:
     """Calcula métricas agregadas usadas no cabeçalho e no relatório mensal."""
     metrics: dict[str, float] = {
         "tracks": 0,
@@ -318,7 +318,7 @@ def _compute_summary_metrics(df_block: pd.DataFrame, entry_kind: str, base_amoun
     if df_block is None or df_block.empty:
         return metrics
 
-    ref_factor = _REF_FACTOR if _REF_FACTOR else get_ref_factor(df_block)
+    ref_factor = ref_factor if ref_factor else get_ref_factor(df_block)
     scale_factor = get_scale(base_amount, ref_factor)
     metrics["tracks"] = int(df_block["track_name"].nunique())
     metrics["signals"] = int(len(df_block))
@@ -374,6 +374,8 @@ def compute_export_pnl_roi(
     filt_df: pd.DataFrame,
     entry_type: str,
     base_amount: float,
+    *,
+    ref_factor: float,
 ) -> tuple[float | None, float | None]:
     """
     Calcula PNL e ROI para o export usando o mesmo caminho dos cards.
@@ -383,20 +385,20 @@ def compute_export_pnl_roi(
     if filt_df is None or filt_df.empty:
         return (None, None)
     if entry_type == "back":
-        summary = _compute_summary_metrics(filt_df, "back", base_amount)
+        summary = _compute_summary_metrics(filt_df, "back", base_amount, ref_factor=ref_factor)
         pnl = summary["pnl_stake"]
         roi_pct = (summary["roi_stake"] * 100.0) if summary["roi_stake"] is not None else None
         return (pnl, roi_pct)
     if entry_type == "lay":
-        summary = _compute_summary_metrics(filt_df, "lay", base_amount)
+        summary = _compute_summary_metrics(filt_df, "lay", base_amount, ref_factor=ref_factor)
         pnl = summary["pnl_stake"]
         roi_pct = (summary["roi_stake"] * 100.0) if summary["roi_stake"] is not None else None
         return (pnl, roi_pct)
     # both
     back_df = filt_df[filt_df["entry_type"] == "back"] if "entry_type" in filt_df.columns else filt_df.iloc[0:0]
     lay_df = filt_df[filt_df["entry_type"] == "lay"] if "entry_type" in filt_df.columns else filt_df.iloc[0:0]
-    s_back = _compute_summary_metrics(back_df, "back", base_amount)
-    s_lay = _compute_summary_metrics(lay_df, "lay", base_amount)
+    s_back = _compute_summary_metrics(back_df, "back", base_amount, ref_factor=ref_factor)
+    s_lay = _compute_summary_metrics(lay_df, "lay", base_amount, ref_factor=ref_factor)
     export_pnl = s_back["pnl_stake"] + s_lay["pnl_stake"]
     total_base = s_back["base_stake"] + s_lay["base_stake"]
     export_roi_pct = (export_pnl / total_base * 100.0) if total_base > 0 else 0.0
@@ -1362,12 +1364,11 @@ SMALL_CHART_WIDTH = 360
 SMALL_CHART_HEIGHT = 180
 
 
-def _render_weekday_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_weekday_perf(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Barra por dia da semana com linha zero."""
     if df_block.empty or "race_time_iso" not in df_block.columns:
         return
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
     plot = df_block.copy()
     plot["ts"] = pd.to_datetime(plot["race_time_iso"], format=_RACE_TIME_ISO_FORMAT, errors="coerce")
@@ -1431,12 +1432,11 @@ def _render_weekday_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
             )
 
 
-def _render_trap_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_trap_perf(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Barra por trap com mesma lógica do gráfico semanal."""
     if df_block.empty or "trap_number" not in df_block.columns:
         return
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
     plot = df_block.copy()
     plot["trap_number"] = pd.to_numeric(plot["trap_number"], errors="coerce").astype("Int64")
@@ -1496,12 +1496,11 @@ def _render_trap_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
             )
 
 
-def _render_hour_bucket_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_hour_bucket_perf(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Barra por faixa de horario (mesmos buckets do filtro)."""
     if df_block.empty or "race_time_iso" not in df_block.columns:
         return
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
     plot = df_block.copy()
 
@@ -1585,12 +1584,11 @@ def _render_hour_bucket_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
         st.altair_chart(chart, use_container_width=True)
 
 
-def _render_forecast_rank_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_forecast_rank_perf(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Barra por forecast_rank (so aparece quando a regra e forecast_odds e ha coluna forecast_rank)."""
     if df_block.empty or "forecast_rank" not in df_block.columns:
         return
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
     plot = df_block.copy()
     plot["forecast_rank"] = pd.to_numeric(plot["forecast_rank"], errors="coerce")
@@ -1648,7 +1646,7 @@ def _render_forecast_rank_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
             )
 
 
-def _render_bsp_range_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_bsp_range_perf(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Barra por faixa de BSP com mesma logica dos demais graficos de desempenho."""
     bsp_col = "lay_target_bsp" if entry_kind == "lay" else "back_target_bsp"
     if entry_kind not in ("back", "lay"):
@@ -1656,7 +1654,6 @@ def _render_bsp_range_perf(df_block: pd.DataFrame, entry_kind: str) -> None:
     if df_block.empty or bsp_col not in df_block.columns:
         return
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
     plot = df_block.copy()
     plot["_bsp"] = pd.to_numeric(plot[bsp_col], errors="coerce")
@@ -1730,11 +1727,11 @@ def render_block(
     x_axis_mode: str,
     stop_enabled: bool,
     stop_threshold: float,
+    ref_factor: float,
 ) -> None:
     base_amount = float(st.session_state.get("base_amount", 1.0))
-    ref_factor = _REF_FACTOR
     scale_factor = get_scale(base_amount, ref_factor)
-    summary = _compute_summary_metrics(df_block, entry_kind, base_amount)
+    summary = _compute_summary_metrics(df_block, entry_kind, base_amount, ref_factor=ref_factor)
 
     st.subheader(title_suffix)
     if extra_after_subheader is not None:
@@ -2004,14 +2001,14 @@ def render_block(
                     st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
 
     # Desempenho por dia da semana (antes da tabela)
-    _render_weekday_perf(df_block, entry_kind)
-    _render_trap_perf(df_block, entry_kind)
-    _render_hour_bucket_perf(df_block, entry_kind)
-    _render_forecast_rank_perf(df_block, entry_kind)
-    _render_bsp_range_perf(df_block, entry_kind)
+    _render_weekday_perf(df_block, entry_kind, ref_factor=ref_factor)
+    _render_trap_perf(df_block, entry_kind, ref_factor=ref_factor)
+    _render_hour_bucket_perf(df_block, entry_kind, ref_factor=ref_factor)
+    _render_forecast_rank_perf(df_block, entry_kind, ref_factor=ref_factor)
+    _render_bsp_range_perf(df_block, entry_kind, ref_factor=ref_factor)
 
     # Relatorio mensal (entre desempenho semanal e tabela)
-    _render_monthly_table(df_block, entry_kind)
+    _render_monthly_table(df_block, entry_kind, ref_factor=ref_factor)
 
     # Tabela
     def _pref(ref_name: str, legacy_name: str) -> str:
@@ -2064,7 +2061,7 @@ def render_block(
             st.dataframe(df_block[show_cols], use_container_width=True)
 
 
-def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str) -> None:
+def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str, *, ref_factor: float) -> None:
     """Tabela mensal com mesmas métricas do cabeçalho."""
     base_amount = float(st.session_state.get("base_amount", 1.0))
     working = df_block.copy()
@@ -2099,7 +2096,7 @@ def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str) -> None:
 
     rows: list[dict[str, float | str]] = []
     for (period_val, label), grp in working.groupby(["month_period", "month_label"]):
-        summary = _compute_summary_metrics(grp, entry_kind, base_amount)
+        summary = _compute_summary_metrics(grp, entry_kind, base_amount, ref_factor=ref_factor)
         row: dict[str, float | str] = {
             "Mes/Ano": label,
             "_period": period_val,
@@ -2227,7 +2224,7 @@ def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str) -> None:
         if daily.empty:
             st.info("Sem dados suficientes para gerar os gráficos mensais.")
         else:
-            local_scale = get_scale(base_amount, _REF_FACTOR)
+            local_scale = get_scale(base_amount, ref_factor)
             daily["cum_stake"] = daily.groupby("month_label")["_pnl_stake"].cumsum() * local_scale
             month_sort = month_order or list(daily["month_label"].unique())
             col_count = min(4, max(1, len(month_sort)))
@@ -2255,14 +2252,14 @@ def _render_monthly_table(df_block: pd.DataFrame, entry_kind: str) -> None:
 
 
 # Graficos pequenos: evolucao por pista e por categoria (um bloco por tipo de entrada)
-def _render_small_charts(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+def _render_small_charts(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str, ref_factor: float) -> None:
     plot2 = df_block.copy()
     if plot2.empty:
         return
     plot2["ts"] = pd.to_datetime(plot2["race_time_iso"], format=_RACE_TIME_ISO_FORMAT, errors="coerce")
     plot2 = plot2.dropna(subset=["ts"]).sort_values("ts")
     plot2["date_only"] = plot2["ts"].dt.date
-    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), _REF_FACTOR)
+    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), ref_factor)
     plot2["_pnl_stake"] = get_col(plot2, "pnl_stake_ref", "pnl_stake_fixed_10")
     pnl_stake_col = "_pnl_stake"
 
@@ -2541,14 +2538,14 @@ def _render_small_charts(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode
 
 
 # --- Graficos cruzados: Categoria  Numero de corredores (Evolucao) ---
-def _render_cross_nr_category(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+def _render_cross_nr_category(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str, ref_factor: float) -> None:
     plot = df_block.copy()
     if plot.empty or "num_runners" not in plot.columns or "category" not in plot.columns:
         return
     plot["ts"] = pd.to_datetime(plot["race_time_iso"], format=_RACE_TIME_ISO_FORMAT, errors="coerce")
     plot = plot.dropna(subset=["ts"]).sort_values("ts")
     plot["date_only"] = plot["ts"].dt.date
-    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), _REF_FACTOR)
+    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), ref_factor)
     plot["_pnl_stake"] = get_col(plot, "pnl_stake_ref", "pnl_stake_fixed_10")
     pnl_stake_col = "_pnl_stake"
     # Titulos
@@ -2600,14 +2597,14 @@ def _render_cross_nr_category(df_block: pd.DataFrame, entry_kind: str, *, x_axis
 
 
 # --- Graficos cruzados: Pista  Numero de corredores (Evolucao) ---
-def _render_cross_nr_track(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str) -> None:
+def _render_cross_nr_track(df_block: pd.DataFrame, entry_kind: str, *, x_axis_mode: str, ref_factor: float) -> None:
     plot = df_block.copy()
     if plot.empty or "num_runners" not in plot.columns:
         return
     plot["ts"] = pd.to_datetime(plot["race_time_iso"], format=_RACE_TIME_ISO_FORMAT, errors="coerce")
     plot = plot.dropna(subset=["ts"]).sort_values("ts")
     plot["date_only"] = plot["ts"].dt.date
-    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), _REF_FACTOR)
+    local_scale = get_scale(float(st.session_state.get("base_amount", 1.0)), ref_factor)
     plot["_pnl_stake"] = get_col(plot, "pnl_stake_ref", "pnl_stake_fixed_10")
     pnl_stake_col = "_pnl_stake"
     # Seleciona Top K pistas por quantidade
@@ -2973,6 +2970,7 @@ def main() -> None:
         df_early = load_signals_enriched(region=region, source=source, market=market, rule=rule, signals_mtime=signals_mtime)
     except FileNotFoundError:
         df_early = pd.DataFrame()
+    ref_factor = DEFAULT_REF_FACTOR
     if df_early is None or df_early.empty:
         st.session_state["_df"] = pd.DataFrame()
         st.session_state["_df_filtered"] = pd.DataFrame()
@@ -2987,8 +2985,7 @@ def main() -> None:
             df_early["is_green"] = False
             df_early.loc[entry_series == "back", "is_green"] = win_numeric.loc[entry_series == "back"] == 1
             df_early.loc[entry_series == "lay", "is_green"] = win_numeric.loc[entry_series == "lay"] == 0
-        global _REF_FACTOR
-        _REF_FACTOR = get_ref_factor(df_early)
+        ref_factor = get_ref_factor(df_early)
         st.session_state["_df"] = df_early
         dates_in_range = _get_dates_in_range_from_state(df_early, st.session_state)
         df_filtered_early = df_early[df_early["date"].isin(dates_in_range)].copy() if dates_in_range else df_early.iloc[0:0].copy()
@@ -3032,7 +3029,7 @@ def main() -> None:
         st.session_state["_filt"] = filt_early
         st.session_state["_df_filtered"] = df_filtered_early
         base_amount_early = float(st.session_state.get("base_amount", 1.0))
-        export_pnl, export_roi = compute_export_pnl_roi(filt_early, entry_type, base_amount_early)
+        export_pnl, export_roi = compute_export_pnl_roi(filt_early, entry_type, base_amount_early, ref_factor=ref_factor)
         if is_consolidated:
             export_pnl, export_roi = None, None
 
@@ -4252,6 +4249,7 @@ def main() -> None:
             x_axis_mode=x_axis_mode,
             stop_enabled=_stop_enabled,
             stop_threshold=_stop_threshold,
+            ref_factor=ref_factor,
         )
         def _render_dispersao_lay() -> None:
             if "value_ratio" in _filt_display.columns and not _filt_display.empty:
@@ -4289,11 +4287,12 @@ def main() -> None:
             x_axis_mode=x_axis_mode,
             stop_enabled=_stop_enabled,
             stop_threshold=_stop_threshold,
+            ref_factor=ref_factor,
         )
         if not is_consolidated:
             base_amount_both = float(st.session_state.get("base_amount", 1.0))
-            s_back = _compute_summary_metrics(_filt_display[_filt_display["entry_type"] == "back"], "back", base_amount_both)
-            s_lay = _compute_summary_metrics(_filt_display[_filt_display["entry_type"] == "lay"], "lay", base_amount_both)
+            s_back = _compute_summary_metrics(_filt_display[_filt_display["entry_type"] == "back"], "back", base_amount_both, ref_factor=ref_factor)
+            s_lay = _compute_summary_metrics(_filt_display[_filt_display["entry_type"] == "lay"], "lay", base_amount_both, ref_factor=ref_factor)
             total_pnl_both = s_back["pnl_stake"] + s_lay["pnl_stake"]
             total_base_both = s_back["base_stake"] + s_lay["base_stake"]
             st.session_state["export_pnl"] = total_pnl_both
@@ -4305,7 +4304,7 @@ def main() -> None:
     # Quando apenas um tipo e selecionado, exibimos o agregado desse tipo.
     # Quando "both", os blocos BACK e LAY ja foram exibidos acima; evitamos repetir dados agregados.
     if entry_type != "both":
-        summary = _compute_summary_metrics(filt, entry_type, float(st.session_state.get("base_amount", 1.0)))
+        summary = _compute_summary_metrics(filt, entry_type, float(st.session_state.get("base_amount", 1.0)), ref_factor=ref_factor)
         # Linha 1: Pistas, Sinais, Greens, Reds, Media BSP, Assertividade
         c1, c2, c3, c4, c5, c6 = st.columns(6)
         with c1:
@@ -4323,8 +4322,8 @@ def main() -> None:
 
         # Recalcula fatores apos possivel alteracao do input
         base_amount = float(st.session_state.get("base_amount", 1.0))
-        scale_factor = get_scale(base_amount, _REF_FACTOR)
-        summary = _compute_summary_metrics(filt, entry_type, base_amount)
+        scale_factor = get_scale(base_amount, ref_factor)
+        summary = _compute_summary_metrics(filt, entry_type, base_amount, ref_factor=ref_factor)
         total_base_stake = summary["base_stake"]
         total_pnl_stake = summary["pnl_stake"]
         roi_stake = summary["roi_stake"]
@@ -4582,14 +4581,14 @@ def main() -> None:
                         st.altair_chart(alt.layer(zero_line2, ch2).configure_view(stroke="#888", strokeWidth=1), use_container_width=True)
 
         # Desempenho por dia da semana (antes da tabela)
-        _render_weekday_perf(filt, entry_type)
-        _render_trap_perf(filt, entry_type)
-        _render_hour_bucket_perf(filt, entry_type)
-        _render_forecast_rank_perf(filt, entry_type)
-        _render_bsp_range_perf(filt, entry_type)
+        _render_weekday_perf(filt, entry_type, ref_factor=ref_factor)
+        _render_trap_perf(filt, entry_type, ref_factor=ref_factor)
+        _render_hour_bucket_perf(filt, entry_type, ref_factor=ref_factor)
+        _render_forecast_rank_perf(filt, entry_type, ref_factor=ref_factor)
+        _render_bsp_range_perf(filt, entry_type, ref_factor=ref_factor)
 
         # Relatorio mensal (entre desempenho semanal e tabela)
-        _render_monthly_table(filt, entry_type)
+        _render_monthly_table(filt, entry_type, ref_factor=ref_factor)
 
         # Tabela (agregada para o tipo selecionado)
         def _pref(ref_name: str, legacy_name: str) -> str:
@@ -4666,47 +4665,56 @@ def main() -> None:
             _filt_display[_filt_display["entry_type"] == "back"],
             "back",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_category(
             _filt_display[_filt_display["entry_type"] == "back"],
             "back",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_track(
             _filt_display[_filt_display["entry_type"] == "back"],
             "back",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_small_charts(
             _filt_display[_filt_display["entry_type"] == "lay"],
             "lay",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_category(
             _filt_display[_filt_display["entry_type"] == "lay"],
             "lay",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_track(
             _filt_display[_filt_display["entry_type"] == "lay"],
             "lay",
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
     else:
         _render_small_charts(
             filt[filt["entry_type"] == entry_type],
             entry_type,
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_category(
             filt[filt["entry_type"] == entry_type],
             entry_type,
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
         _render_cross_nr_track(
             filt[filt["entry_type"] == entry_type],
             entry_type,
             x_axis_mode=x_axis_mode,
+            ref_factor=ref_factor,
         )
 
 
