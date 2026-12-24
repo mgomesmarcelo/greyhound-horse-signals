@@ -4,8 +4,9 @@ Antes este teste ficava dentro do próprio dashboard e rodava toda vez que o app
 """
 import pandas as pd
 
-from scripts.greyhounds.streamlit_app import _calc_drawdown_series, parse_marketfeeder_statement
 from src.core.strategy_csv import _is_likely_marketfeeder_statement_csv
+from src.greyhounds.dashboard.metrics import _calc_drawdown_series
+from src.greyhounds.dashboard.statement import parse_marketfeeder_statement
 
 # CSV mínimo sem header: type, env, placed_dt, sport, event_path, selection, stake, price,
 # profit, balance, trigger (11 colunas).
