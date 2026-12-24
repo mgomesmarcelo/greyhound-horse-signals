@@ -55,6 +55,25 @@ flowchart LR
 
 A parte de cavalos usa a mesma estrutura, mas não entrou no estudo, que trata só dos galgos.
 
+## Meu papel no projeto
+
+Projeto pessoal, construído ao longo de mais de um ano com assistentes de IA (Cursor e Claude
+Code). Atuei como dono do produto (Product Owner): defini o que o sistema devia fazer, validei cada
+entrega e tomei as decisões. A IA escreveu o código.
+
+- **Produto:** desenhei o fluxo completo, da coleta diária até o robô de apostas: quais fontes
+  usar, quais filtros e estratégias testar, o que cada dashboard mostra e como as dicas chegam ao
+  robô.
+- **Conhecimento do mercado:** levei para o sistema a lógica das apostas na Betfair: back e lay,
+  BSP, comissão e liability.
+- **Validação:** testei cada versão nos dashboards, conferindo os números com o esperado. Quando
+  algo não batia, eu descrevia o problema até a correção funcionar.
+- **Decisão com dados:** pedi um teste rigoroso das estratégias em dados fora da amostra, aceitei
+  o resultado negativo e publiquei o projeto como estudo de caso.
+
+Antes da publicação, o projeto ganhou testes automáticos (pytest), lint (ruff) e CI no GitHub
+Actions.
+
 ## O que aprendi
 
 - **Separar os dados de validação antes de minerar.** Com milhares de combinações de filtros,
@@ -72,6 +91,7 @@ A parte de cavalos usa a mesma estrutura, mas não entrou no estudo, que trata s
 |---|---|
 | [`src/core/`](src/core) | Código comum: login, datas, textos, unidades, filtros e CSV das estratégias, driver do Selenium |
 | [`src/greyhounds/`](src/greyhounds), [`src/horses/`](src/horses) | Scrapers, geração de sinais e configuração de cada esporte |
+| [`src/greyhounds/dashboard/`](src/greyhounds/dashboard), [`src/horses/dashboard/`](src/horses/dashboard) | Código dos dashboards, dividido em módulos: carga dos dados, filtros, métricas, gráficos e um módulo para cada área da tela |
 | [`scripts/`](scripts) | Pontos de entrada: pipeline diário, sinais históricos, dashboards, gerador de dicas, API |
 | [`scripts/vps_setup/`](scripts/vps_setup) | Arquivos `.bat` usados na VPS Windows |
 | [`research/`](research) | Scripts da análise estatística e o relatório |
